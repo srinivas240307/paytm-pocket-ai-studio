@@ -1,0 +1,14 @@
+node_modules
+.next
+test-results
+.env*
+!.env.example
+*.tsbuildinfo
+
+.vercel/
+vercel-release/
+wallet-publish/
+pocket-site/
+*.zip
+screenshots/
+.DS_Store
