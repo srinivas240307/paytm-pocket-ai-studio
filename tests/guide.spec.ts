@@ -14,6 +14,7 @@ test("the guide follows the screen, streams an answer and can be hidden", async 
   await page.getByRole("button", { name: "Guide", exact: true }).click();
   const guide = page.getByRole("dialog", { name: "AI guide" });
   await expect(guide).toContainText("AI guide · Pockets");
+  page.once("dialog", (d) => d.accept());
   await guide
     .getByRole("button", { name: "Walk me through this page" })
     .click();

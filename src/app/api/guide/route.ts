@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { AuthError, limit } from "../../../server/auth";
+import { reserveAI } from "../../../server/aiQuota";
+import { AuthError } from "../../../server/auth";
 import { body, handle, json } from "../../../server/http";
 import { pages } from "../../../lib/guide";
 import { languages } from "../../../lib/profile";
@@ -28,22 +29,33 @@ export const POST = (req: NextRequest) =>
     const data = await body(req),
       question = short(data.question, 500).trim();
     if (!question) throw new AuthError("Ask a question");
+    if (data.consent !== true)
+      throw new AuthError("Confirm sharing this question first", 403);
+    if (
+      /@|(?:\d[ -]?){6,}|(?:password|otp|pin)\s*(?:is|:|=)?\s*\d/i.test(
+        question,
+      )
+    )
+      throw new AuthError(
+        "Remove contact or account details from the question",
+      );
     const key = process.env.GEMINI_API_KEY;
     if (!key) return json({ error: "AI guide is not configured" }, 503);
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0] || "local";
-    limit("guide:" + ip, 20, 60000, Date.now());
-    limit("guide:all", 1000, 86400000, Date.now());
-    const history = (Array.isArray(data.history) ? data.history : [])
-      .slice(-6)
-      .map((m: { role?: unknown; text?: unknown }) => ({
-        role: m?.role === "model" ? "model" : "user",
-        parts: [{ text: short(m?.text, 800) }],
-      }));
+    await reserveAI(req);
     const paytm = data.mode === "paytm";
+    const page =
+      typeof data.page === "string" && Object.hasOwn(pages, data.page)
+        ? data.page
+        : "App";
     const context = [
-      !paytm && "Current screen: " + short(data.page, 60),
-      "Reply in " + (languages[data.lang] || "English") + ".",
-      !paytm && data.summary && "Wallet summary: " + short(data.summary, 400),
+      !paytm && "Current screen: " + page,
+      "Reply in " +
+        ((Number.isInteger(data.lang) && languages[data.lang]) || "English") +
+        ".",
+      !paytm &&
+        data.shareSummary === true &&
+        data.summary &&
+        "Wallet summary: " + short(data.summary, 400),
     ]
       .filter(Boolean)
       .join("\n");
@@ -58,7 +70,8 @@ export const POST = (req: NextRequest) =>
           systemInstruction: {
             parts: [{ text: (paytm ? ramya : about) + "\n" + context }],
           },
-          contents: [...history, { role: "user", parts: [{ text: question }] }],
+          generationConfig: { maxOutputTokens: 600 },
+          contents: [{ role: "user", parts: [{ text: question }] }],
         }),
       },
     ).catch(() => null);

@@ -1,6 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 
-const stamp = Date.now() % 1e8;
+const stamp = Date.now() % 1e5;
 async function register(page: Page, n: number) {
   const mobile = "7" + String(stamp * 10 + n).padStart(9, "0");
   await page.goto("/signup");

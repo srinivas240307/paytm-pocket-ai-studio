@@ -285,9 +285,7 @@ export default function Page() {
     });
   }, [modal, unreadKey]);
   // Tell the guide which screen is open.
-  const guideSummary = `Balance ${M(st.wallet)}, safe to spend today ${M(st.left)}, ${st.days} days left. Pockets: ${pockets
-    .map((p) => p + " " + M(b[p]))
-    .join(", ")}`;
+  const guideSummary = `Balance ${M(st.wallet)}, safe to spend today ${M(st.left)}, ${st.days} days left.`;
   useEffect(() => {
     useGuide.setState({ view: page, summary: guideSummary, touring: demo });
   }, [page, guideSummary, demo]);

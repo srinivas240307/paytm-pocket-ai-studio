@@ -39,6 +39,10 @@ export function Shell({
       </header>
       <div className="authBody">
         <h1>{title}</h1>
+        <p className="demoContacts">
+          For local OTP demos, use an @example.com address, a fictional number
+          starting with 9000, 8000 or 7000, and a unique test password.
+        </p>
         {children}
       </div>
     </main>

@@ -151,6 +151,7 @@ test("Ramya AI sends Paytm questions to Gemini in Paytm-only mode", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "Ramya AI" }).last().click();
   const input = page.getByLabel("Ask Ramya AI");
+  page.once("dialog", (d) => d.accept());
   await input.fill("How does the Paytm payment gateway work?");
   await input.press("Enter");
   await expect(page.getByText("A payment gateway moves money.")).toBeVisible();

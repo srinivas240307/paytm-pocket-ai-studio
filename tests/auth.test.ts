@@ -29,7 +29,7 @@ async function register(n: number) {
     undefined,
     t,
   );
-  return auth.sessionUser(second.token, t)!;
+  return (await auth.sessionUser(second.token, t))!;
 }
 const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
 
@@ -104,7 +104,7 @@ test("password login locks after 5 failures; reset ends sessions", async () => {
     undefined,
     t,
   );
-  expect(auth.sessionUser(token, t)).toBeUndefined();
+  expect(await auth.sessionUser(token, t)).toBeUndefined();
   const later = t + 16 * 60000;
   await expect(auth.passwordLogin(good, later)).rejects.toThrow("Incorrect");
   expect(
@@ -122,14 +122,14 @@ test("profile milestones are credited once", async () => {
     income: "Up to ₹15,000",
     goal: "Plan bills",
   };
-  auth.updateProfile(a, full);
-  auth.updateProfile(a, { name: "Test User 3" });
-  auth.updateProfile(a, full);
-  const session = auth.sessionUser(auth.session(a.id, t), t)!;
+  await auth.updateProfile(a, full);
+  await auth.updateProfile(a, { name: "Test User 3" });
+  await auth.updateProfile(a, full);
+  const session = (await auth.sessionUser(await auth.session(a.id, t), t))!;
   expect(auth.view(session).milestones).toEqual(["25", "50", "75", "100"]);
   // ₹5 + ₹10 + ₹15 + ₹20
   expect(total(balance(auth.wallet(session), "Arjun"))).toBe(1005000);
-  auth.resetWallet(a.id);
+  await auth.resetWallet(a.id);
 });
 
 test("changing a contact needs the password and a new code", async () => {
@@ -153,5 +153,7 @@ test("changing a contact needs the password and a new code", async () => {
   };
   await expect(auth.verify(body, undefined, t)).rejects.toThrow("Log in");
   await auth.verify(body, a, t);
-  expect(auth.sessionUser(auth.session(a.id, t), t)!.email).toBe(value);
+  expect((await auth.sessionUser(await auth.session(a.id, t), t))!.email).toBe(
+    value,
+  );
 });

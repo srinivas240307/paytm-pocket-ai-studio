@@ -1,7 +1,7 @@
 // Demo UPI onboarding. No bank, NPCI or payment provider is contacted, and no
 // PIN, card or banking password is ever accepted.
 import { createHash, randomBytes } from "node:crypto";
-import { sql } from "./db";
+import { run, one } from "./db";
 import { AuthError } from "./auth";
 
 export const demoBanks = [
@@ -23,27 +23,22 @@ function need(ok: unknown, message: string, status = 400): asserts ok {
   if (!ok) throw new AuthError(message, status);
 }
 const sha = (x: string) => createHash("sha256").update(x).digest("hex");
-const table = () => {
-  sql().exec(
-    "CREATE TABLE IF NOT EXISTS upi(user TEXT PRIMARY KEY, vpa TEXT UNIQUE, data TEXT NOT NULL)",
-  );
-  return sql();
-};
-function load(id: string): Upi {
-  const row = table().prepare("SELECT data FROM upi WHERE user=?").get(id);
+async function load(id: string): Promise<Upi> {
+  const row = await one("SELECT data FROM upi WHERE user=?", id);
   return row ? JSON.parse(row.data as string) : { accounts: [] };
 }
-const save = (id: string, u: Upi) =>
-  table()
-    .prepare(
-      "INSERT INTO upi VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET vpa=excluded.vpa, data=excluded.data",
-    )
-    .run(id, u.vpa ?? null, JSON.stringify(u));
-export const resetUpi = (id: string) =>
-  table().prepare("DELETE FROM upi WHERE user=?").run(id);
+const save = async (id: string, u: Upi) =>
+  await run(
+    "INSERT INTO upi VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET vpa=excluded.vpa, data=excluded.data",
+    id,
+    u.vpa ?? null,
+    JSON.stringify(u),
+  );
+export const resetUpi = async (id: string) =>
+  await run("DELETE FROM upi WHERE user=?", id);
 
-export function upiView(user: User, deviceToken?: string) {
-  const u = load(user.id),
+export async function upiView(user: User, deviceToken?: string) {
+  const u = await load(user.id),
     p = JSON.parse(user.profile);
   return {
     details: !!(p.dob && p.city),
@@ -57,12 +52,12 @@ export function upiView(user: User, deviceToken?: string) {
   };
 }
 
-export function upiStep(
+export async function upiStep(
   user: User,
   body: Record<string, unknown>,
   deviceToken?: string,
-): { token?: string } {
-  const u = load(user.id),
+): Promise<{ token?: string }> {
+  const u = await load(user.id),
     step = String(body.step);
   if (step === "device") {
     const p = JSON.parse(user.profile);
@@ -70,7 +65,7 @@ export function upiStep(
     need(body.consent === true, "Consent is needed to bind this device");
     const token = randomBytes(24).toString("base64url");
     u.device = sha(token);
-    save(user.id, u);
+    await save(user.id, u);
     return { token };
   }
   need(u.device, "Verify this device first", 409);
@@ -112,9 +107,7 @@ export function upiStep(
     );
     const vpa = name + "@demoupi";
     need(
-      !table()
-        .prepare("SELECT 1 FROM upi WHERE vpa=? AND user<>?")
-        .get(vpa, user.id),
+      !(await one("SELECT 1 FROM upi WHERE vpa=? AND user<>?", vpa, user.id)),
       "That UPI ID is taken",
       409,
     );
@@ -124,6 +117,6 @@ export function upiStep(
     // Real PIN setup happens inside the provider's screen, never here.
     u.pin = true;
   } else need(false, "Unknown step", 404);
-  save(user.id, u);
+  await save(user.id, u);
   return {};
 }

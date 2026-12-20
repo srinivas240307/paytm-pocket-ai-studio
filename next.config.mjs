@@ -9,6 +9,7 @@ const headers = [
 ];
 export default {
   devIndicators: false,
+  serverExternalPackages: ["@libsql/client", "libsql"],
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers }],
 };

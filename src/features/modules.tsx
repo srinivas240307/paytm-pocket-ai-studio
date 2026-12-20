@@ -56,14 +56,12 @@ export function Coach({ s, u, lang, run, go }: Props) {
       }[]
     >([]);
   async function askPaytm(q: string) {
-    const past = messages
-      .filter((m) => m.text)
-      .slice(0, 3)
-      .reverse()
-      .flatMap((m) => [
-        { role: "user", text: m.q },
-        { role: "model", text: m.text },
-      ]);
+    if (
+      !window.confirm(
+        "Send this question and language to Google Gemini? Remove personal details first. No chat history or wallet summary is sent.",
+      )
+    )
+      return;
     const show = (text: string) => add([{ q, text }, ...messages]);
     wait(true);
     set("");
@@ -75,7 +73,7 @@ export function Coach({ s, u, lang, run, go }: Props) {
           mode: "paytm",
           question: q,
           lang,
-          history: past,
+          consent: true,
         }),
       });
       if (!r.ok || !r.body) throw new Error((await r.json()).error);
@@ -127,6 +125,7 @@ export function Coach({ s, u, lang, run, go }: Props) {
         const r = await (
           await fetch("/api/coach", {
             method: "POST",
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ index: i, lang, consent: true }),
           })
         ).json();
@@ -145,12 +144,14 @@ export function Coach({ s, u, lang, run, go }: Props) {
             checked={live}
             onChange={(e) => opt(e.target.checked)}
           />{" "}
-          Optional Live AI tips · share topic and language only
+          Optional Live AI tips · share only topic and language with OpenAI or
+          Gemini
         </label>
         <p>
           <small>
-            Ask Ramya AI about Paytm. Those questions are sent to Google Gemini;
-            answers may be out of date and are not from Paytm.
+            Budget questions work locally. Other questions require approval
+            before sending the text to Google Gemini. Never include private
+            details.
           </small>
         </p>
         <div className="flex gap-2">
@@ -161,6 +162,7 @@ export function Coach({ s, u, lang, run, go }: Props) {
             <AudioLines />
           </button>
           <input
+            maxLength={500}
             aria-label="Ask Ramya AI"
             placeholder="Ask about Paytm or your budget"
             value={q}
@@ -712,17 +714,48 @@ const labels = [
   "Conversion %",
   "Referral fee ₹",
   "Incentive ₹ per payment",
+  "Hosting and support ₹",
+  "Operations and onboarding ₹",
+  "Other monthly costs ₹",
 ];
-const base = [0, 0, 0, 0, 10000, 15, 30, 500, 99, 0, 2, 0, 10, 2, 50, 0],
+const base = [
+    30, 1200, 12, 30, 10000, 30, 45, 500, 99, 2000, 2, 0, 10, 2, 50, 1, 10000,
+    5000, 0,
+  ],
   scenario = [
     40, 1500, 14, 30, 10000, 35, 50, 500, 99, 2000, 2, 4000, 20, 5, 50, 1,
+    10000, 5000, 0,
   ];
-function model([a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p]: number[]) {
+export function model(
+  [
+    a,
+    b,
+    c,
+    d,
+    e,
+    f,
+    g,
+    h,
+    i,
+    j,
+    k,
+    l,
+    m,
+    n,
+    o,
+    p,
+    hosting,
+    ops,
+    other,
+  ]: number[],
+  future = false,
+) {
   const users = Math.round((e * a) / 100),
     payments = users * c,
-    saas = (h * d * i) / 100,
-    api = j * k,
-    ref = (l * m * n * o) / 10000;
+    saas = future ? Math.round((h * d) / 100) * i : 0,
+    api = future ? j * k : 0,
+    ref = future ? Math.round((l * m * n * o) / 10000) : 0,
+    costs = hosting + ops + other;
   return [
     users,
     users * b,
@@ -733,22 +766,40 @@ function model([a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p]: number[]) {
     api,
     ref,
     payments * p,
-    saas + api + ref - payments * p,
+    costs,
+    saas + api + ref - payments * p - costs,
   ].map(Math.round);
 }
 export function Impact({ tryModel }: { tryModel: () => void }) {
-  const [a, A] = useState(base),
+  const [future, setFuture] = useState(false),
+    [a, A] = useState(base),
     [b, B] = useState(scenario);
-  const x = model(a),
-    y = model(b);
+  const x = model(
+      a.map((v, i) => (!future && i === 15 ? b[i] : v)),
+      future,
+    ),
+    y = model(b, future);
   return (
     <>
       <JudgeBrief tryModel={tryModel} />
       <b>Hypothetical Hackathon Scenarios</b>
       <p>
-        A · Conventional UPI Pass-Through vs B · Paytm Pocket AI.
-        Wallet-specific projections only. Stored funds are separate from
-        revenue.
+        A · Manual pockets vs B · Paytm Pocket AI. Illustrative monthly
+        assumptions, including costs. Stored funds are never revenue. The pilot
+        tests repeat use with identical incentives and no commercial income.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          checked={future}
+          onChange={(e) => setFuture(e.target.checked)}
+        />{" "}
+        Model future commercial revenue
+      </label>
+      <p>
+        {future
+          ? "Hypothetical only. Referrals require separate consent, licensed partners and review."
+          : "Pilot scenario · subscriptions, payouts and referral revenue excluded."}
       </p>
       <div className="grid2">
         <section>
@@ -778,7 +829,8 @@ export function Impact({ tryModel }: { tryModel: () => void }) {
             "API ₹ = payouts × fee",
             "Referral ₹ = audience × opt-in × conversion × fee",
             "Incentives ₹ = payments × incentive",
-            "Net ₹ = SaaS + API + referrals − incentives",
+            "Operating costs ₹",
+            "Net ₹ = revenue − incentives − operating costs",
           ].map((q, i) => (
             <div key={q}>
               <small>{q}</small>
@@ -800,13 +852,22 @@ export function Impact({ tryModel }: { tryModel: () => void }) {
                     key={j}
                     aria-label={name + j}
                     type="number"
-                    value={z[i]}
+                    disabled={
+                      !future && ((i >= 8 && i <= 14) || (i === 15 && j === 0))
+                    }
+                    value={!future && i === 15 ? b[15] : z[i]}
                     onChange={(e) =>
                       (j ? B : A)(
                         z.map((v, k) =>
                           k === i
                             ? Math.min(
-                                name.includes("%") ? 100 : 1000000,
+                                name.includes("%")
+                                  ? 100
+                                  : i === 2
+                                    ? 60
+                                    : i === 1
+                                      ? 10000
+                                      : 1000000,
                                 Math.max(0, Math.round(+e.target.value)),
                               )
                             : v,

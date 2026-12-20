@@ -1,6 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 
-const stamp = Date.now() % 1e8;
+const stamp = Date.now() % 1e5;
 async function register(page: Page, n: number) {
   await page.goto("/signup");
   await page.getByLabel("Full name").fill("Upi Tester" + n);

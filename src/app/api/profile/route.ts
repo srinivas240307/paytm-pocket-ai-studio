@@ -1,36 +1,27 @@
+import { atomic } from "../../../server/db";
 import { NextRequest } from "next/server";
-import {
-  changeContact,
-  sessionUser,
-  updateProfile,
-  view,
-} from "../../../server/auth";
-import {
-  body,
-  COOKIE,
-  handle,
-  ipLimit,
-  json,
-  requireUser,
-} from "../../../server/http";
+import { changeContact, updateProfile, view } from "../../../server/auth";
+import { body, handle, ipLimit, json, requireUser } from "../../../server/http";
 
-const fresh = (req: NextRequest) =>
-  json(view(sessionUser(req.cookies.get(COOKIE)?.value)!));
+const fresh = async (req: NextRequest) => json(view(await requireUser(req)));
 
 export const GET = (req: NextRequest) =>
-  handle(() => json(view(requireUser(req))));
+  handle(async () => json(view(await requireUser(req))));
 
 export const PATCH = (req: NextRequest) =>
   handle(async () => {
-    updateProfile(requireUser(req), await body(req));
-    return fresh(req);
+    const data = await body(req);
+    return atomic(async () => {
+      await updateProfile(await requireUser(req), data);
+      return fresh(req);
+    });
   });
 
 // Starts a contact change: password now, then a code sent to the new contact.
 export const POST = (req: NextRequest) =>
   handle(async () => {
-    const user = requireUser(req),
+    const user = await requireUser(req),
       data = await body(req);
-    ipLimit(req);
+    await ipLimit(req);
     return json(await changeContact(user, data));
   });

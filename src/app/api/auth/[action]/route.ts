@@ -27,10 +27,10 @@ export async function POST(
   return handle(async () => {
     const data = await body(req);
     if (action === "logout") {
-      logout(req.cookies.get(COOKIE)?.value);
+      await logout(req.cookies.get(COOKIE)?.value);
       return signOut(json({ ok: true }));
     }
-    ipLimit(req);
+    await ipLimit(req);
     switch (action) {
       case "signup":
         return json(await signup(data));
@@ -43,7 +43,7 @@ export async function POST(
       case "login":
         return signIn(json({ done: true }), await passwordLogin(data));
       case "verify": {
-        const { token, ...result } = await verify(data, currentUser(req));
+        const { token, ...result } = await verify(data, await currentUser(req));
         return token ? signIn(json(result), token) : json(result);
       }
     }

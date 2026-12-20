@@ -30,10 +30,18 @@ export default function Guide() {
   }, [messages]);
   async function ask(question: string) {
     if (busy || !question.trim()) return;
+    if (
+      !window.confirm(
+        "Send this question, screen and language to Google Gemini?" +
+          (share
+            ? " Your balance summary is included."
+            : " No balance or chat history is included."),
+      )
+    )
+      return;
     wait(true);
     type("");
-    const history = messages.slice(-6),
-      asked: Message[] = [...messages, { role: "user", text: question }],
+    const asked: Message[] = [...messages, { role: "user", text: question }],
       reply = (text: string) => set([...asked, { role: "model", text }]);
     reply("…");
     try {
@@ -44,7 +52,8 @@ export default function Guide() {
           question,
           page: name,
           lang,
-          history,
+          consent: true,
+          shareSummary: share,
           summary: share ? summary : "",
         }),
       });
@@ -146,8 +155,8 @@ export default function Guide() {
         Share my balance summary for personal tips
       </label>
       <small>
-        Questions go to Google Gemini. Never type a password, OTP or PIN. AI can
-        be wrong.
+        Only approved questions go to Google Gemini. Never type a password, OTP
+        or PIN. AI can be wrong.
       </small>
       <button className="guideHide" onClick={() => hide(true)}>
         Hide guide (turn it back on from Menu)

@@ -14,7 +14,8 @@ export default function OtpLogin() {
     [wait, setWait] = useState(0),
     sent = useRef("");
   useEffect(() => {
-    setMobile(sessionStorage.getItem("pocket-otp-mobile") || "");
+    const initial = sessionStorage.getItem("pocket-otp-mobile");
+    if (initial) setMobile(initial);
     sessionStorage.removeItem("pocket-otp-mobile");
   }, []);
   useEffect(() => {

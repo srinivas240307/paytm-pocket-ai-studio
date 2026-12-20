@@ -1,9 +1,10 @@
 export type Channel = "email" | "mobile";
 
 export const simulated = () =>
-  process.env.OTP_MODE === "simulated" ||
-  (!process.env.OTP_MODE && process.env.NODE_ENV !== "production");
-
+  process.env.NODE_ENV !== "production" &&
+  !process.env.VERCEL &&
+  process.env.OTP_MODE === "simulated" &&
+  !process.env.TURSO_DATABASE_URL;
 // Sends one code through Resend (email) or Twilio (SMS).
 export async function deliver(channel: Channel, to: string, code: string) {
   const e = process.env,

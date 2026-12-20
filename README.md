@@ -6,7 +6,7 @@ Tap the floating rupee coin to explore pocket balances. The seven-day graph upda
 
 One Wallet. Multiple Pockets. Smarter Money.
 
-A mobile-first hackathon simulation. Everything runs locally by default. Demo identities, payouts, merchants, QR codes, balances, rewards and receipts are fictional.
+A mobile-first hackathon simulation. The public Vercel demo supports guest use. Wallet balances, payouts, rewards and receipts are simulated. Registered accounts use server authentication. Use fictional details for local tests.
 
 ## Start locally
 
@@ -20,14 +20,42 @@ npm run start -- -H 127.0.0.1 -p 3100
 
 Open [the wallet](http://127.0.0.1:3100). Use the avatar to change profiles, or open the upper right menu for the ecosystem, settings, clock and guided walkthrough. Desktop also has a judge panel. For development, use `npm run dev -- -p 3100` with the production server stopped.
 
-For automated checks run these in a second terminal with the production server running. Playwright uses installed Google Chrome. Set POCKET_URL to target another local port.
+## Verification
+
+Use an isolated checkout without provider credentials. The guest browser tests run against the production server above. The account tests use an explicitly enabled local development sandbox on another port. Never run these against a public site or real OTP services. Use Chrome for Playwright.
 
 ```sh
 npm run lint
 npm run typecheck
 npm test
-npm run e2e
+POCKET_URL=http://127.0.0.1:3100 npm run e2e -- --grep-invert 'tests/(account|otp|upi)\.spec'
 ```
+
+Start the isolated account test server in another terminal. Use a fresh database name per test run.
+
+```sh
+OTP_MODE=simulated POCKET_DB=.data/test-$(date +%s).db AUTH_IP_LIMIT=900 npm run dev -- -H 127.0.0.1 -p 3197
+```
+
+```sh
+POCKET_URL=http://127.0.0.1:3197 npm run e2e -- tests/account.spec.ts tests/otp.spec.ts tests/upi.spec.ts --workers=1
+```
+
+## Accounts and deployment
+
+Guests keep the simulated ledger in browser storage. Signed-in sessions use an HttpOnly cookie. The server validates wallet actions and writes the ledger transactionally. Passwords use scrypt. Development accounts use a local SQLite database through libSQL. Set POCKET_DB to change the default .data/pocket.db. Local OTP simulation uses a separate .demo file, example.com email addresses and ten-digit fictional mobiles beginning with 7000, 8000 or 9000. No SMS or email is sent in that mode. Production, Vercel and hosted databases disable simulated OTPs.
+
+Before deploying this revision, set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in the server environment for a dedicated hosted libSQL database. Use different databases for preview and production. The initial transaction creates missing account, session, flow, rate-limit and UPI tables and indexes. All instances in an environment must use the same database. There is no automatic import from temporary deployment files. Back up any existing durable database before migration. Missing hosted configuration on Vercel disables database-backed operations and leaves guest exploration available.
+
+For real verification set OTP_MODE to provider and configure RESEND_API_KEY, OTP_EMAIL_FROM, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM. OTP_DOMAIN is optional for WebOTP. Keep credentials on the server. Before enabling accounts, test delivery to owned contacts, then check login, logout, expiry and wallet recovery across separate instances. Never use a real banking password or PIN.
+
+## AI and data sharing
+
+Budget calculations and forecast previews work locally. Optional tips send only a topic and language to the configured provider. General Ramya questions and guide requests need separate confirmation for Gemini. They omit chat history. The guide adds screen and language, and includes balance, daily allowance and days remaining only when opted in. Send Money explicitly identifies the totals shared for suggestions. Set AI_DAILY_REQUESTS to control the shared rolling 24-hour provider request ceiling (default 200, zero disables calls). Both routes also limit calls to 20 per minute per network source, sharing one bucket when a trusted source is unavailable. These are request and output limits. Configure a provider-side currency budget separately.
+
+## Demo and business assumptions
+
+The model starts with manual pockets versus AI planning. Pilot revenue is zero and the per-payment incentive is the same in both arms. Switch on future commercial revenue to explore subscriptions, platform payouts and hypothetical referrals. Include operations, support and other estimated costs. Negative net results are shown as losses. No forecast is an observed pilot outcome.
 
 To reset, use Menu → Reset Demo State → Reset All Data. This clears local progress for this browser origin. Launch Demo uses an isolated in-memory copy. Skip or Finish returns to your exploration ledger. The timer is a pacing cue. Use Next to navigate. It never authorises a payment.
 
@@ -44,7 +72,7 @@ Home / QR simulation / Coach / Merchant / Platform
                  ↓
      explicit user confirmation
                  ↓
- local checks → ledger entry → Zustand snapshot → localStorage v2
+ ledger checks → Zustand → guest storage or signed-in wallet API
                  ↓
  pocket balances • receipts • merchant books • Trust Ledger
                  ↓
@@ -60,7 +88,7 @@ Home / QR simulation / Coach / Merchant / Platform
 
 ## Limits
 
-Use one tab. This is browser-local persistence with a paused simulation clock, no backend settlement, real user authentication, synchronisation or tamper resistance. The scanner and voice transcript are simulated. Local operation requires the Next server to be running. No public deployment or external payment service is involved. Supported coach prompts and key checkout screens have four languages. Some detail screens, labels and diagnostics are English. Forecasts are illustrative. Any launch would require issuer, RBI PPI and DPDP review. No approval or affiliation is claimed.
+The simulation clock is paused between actions. No bank settlement occurs inside this app. The QR scanner can use a camera or an uploaded image. Voice samples are scripted. An external UPI app opened from a payment link can initiate a real transaction outside the simulation. Use demo recipients and avoid external payment confirmation during testing. Supported coach prompts and key checkout screens have four languages. Some detail screens, labels and diagnostics are English. Forecasts are illustrative. Any launch would require issuer, RBI PPI and DPDP review. No approval or affiliation is claimed.
 
 ## 90-second presenter script
 

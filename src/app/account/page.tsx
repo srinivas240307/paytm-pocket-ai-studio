@@ -10,7 +10,9 @@ export const metadata = {
 };
 
 export default async function Page() {
-  const user = sessionUser((await cookies()).get("pocket_session")?.value);
+  const user = await sessionUser(
+    (await cookies()).get("pocket_session")?.value,
+  );
   if (!user) redirect("/login");
   return <Account initial={view(user)} />;
 }

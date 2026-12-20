@@ -7,7 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { sql } from "./db";
+import { atomic, run, one } from "./db";
 import { resetUpi } from "./upi";
 import { Channel, deliver, simulated } from "./deliver";
 import { seed, start, State, total } from "../data/seedData";
@@ -44,21 +44,40 @@ function need(ok: unknown, message: string, status = 400): asserts ok {
 const sha = (x: string) => createHash("sha256").update(x).digest("hex");
 const text = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 
-export function limit(key: string, max: number, window: number, now: number) {
-  need(count(key, window, now) < max, "Too many requests. Try later.", 429);
-  hit(key, now);
+export async function limit(
+  key: string,
+  max: number,
+  window: number,
+  now: number,
+) {
+  await atomic(async () => {
+    await run("DELETE FROM hits WHERE at < ?", now - 86400000);
+    need(
+      (await count(key, window, now)) < max,
+      "Too many requests. Try later.",
+      429,
+    );
+    await hit(key, now);
+  });
 }
-const count = (key: string, window: number, now: number) =>
+const count = async (key: string, window: number, now: number) =>
   Number(
-    sql()
-      .prepare("SELECT COUNT(*) AS n FROM hits WHERE key=? AND at>?")
-      .get(key, now - window)!.n,
+    (await one(
+      "SELECT COUNT(*) AS n FROM hits WHERE key=? AND at>?",
+      key,
+      now - window,
+    ))!.n,
   );
-const hit = (key: string, now: number) =>
-  sql().prepare("INSERT INTO hits VALUES(?,?)").run(key, now);
+const hit = async (key: string, now: number) =>
+  await run("INSERT INTO hits VALUES(?,?)", key, now);
 
 export function contact(value: unknown): { channel: Channel; to: string } {
   const v = text(value).toLowerCase();
+  if (simulated() && v.includes("@"))
+    need(
+      /@example\.(com|org|net|test)$/i.test(v),
+      "Use a fictional @example.com email for this local demo.",
+    );
   if (v.includes("@")) {
     need(
       v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
@@ -68,6 +87,11 @@ export function contact(value: unknown): { channel: Channel; to: string } {
   }
   const m = v.replace(/[\s-]/g, "").replace(/^\+91/, "");
   need(/^[6-9]\d{9}$/.test(m), "Enter a 10-digit Indian mobile number");
+  if (simulated())
+    need(
+      /^[789]000[0-9]{6}$/.test(m),
+      "For this local demo use a fictional mobile starting with 9000, 8000 or 7000.",
+    );
   return { channel: "mobile", to: m };
 }
 function checkPassword(p: unknown) {
@@ -104,11 +128,11 @@ type User = {
   profile: string;
   wallet: string;
 };
-const userBy = (column: "id" | "email" | "mobile", value: string) =>
-  sql().prepare(`SELECT * FROM users WHERE ${column}=?`).get(value) as
+const userBy = async (column: "id" | "email" | "mobile", value: string) =>
+  (await one(`SELECT * FROM users WHERE ${column}=?`, value)) as
     User | undefined;
-const byContact = (c: { channel: Channel; to: string }) =>
-  userBy(c.channel, c.to);
+const byContact = async (c: { channel: Channel; to: string }) =>
+  await userBy(c.channel, c.to);
 
 type Otp = {
   to: string;
@@ -126,29 +150,35 @@ type Flow = {
   password?: string;
   otp: Partial<Record<Channel, Otp>>;
 };
-const saveFlow = (f: Flow, now: number) =>
-  sql()
-    .prepare(
-      `INSERT INTO flows VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`,
-    )
-    .run(f.id, JSON.stringify(f), now + FLOW_TTL);
-const dropFlow = (id: string) =>
-  sql().prepare("DELETE FROM flows WHERE id=?").run(id);
-function loadFlow(id: unknown, now: number): Flow {
-  const row = sql()
-    .prepare("SELECT data FROM flows WHERE id=? AND expires>?")
-    .get(text(id), now);
+const saveFlow = async (f: Flow, now: number) =>
+  await run(
+    `INSERT INTO flows VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`,
+    f.id,
+    JSON.stringify(f),
+    now + FLOW_TTL,
+  );
+const dropFlow = async (id: string) =>
+  await run("DELETE FROM flows WHERE id=?", id);
+async function loadFlow(id: unknown, now: number): Promise<Flow> {
+  const row = await one(
+    "SELECT data FROM flows WHERE id=? AND expires>?",
+    text(id),
+    now,
+  );
   need(row, "This request expired. Start again.", 410);
   return JSON.parse(row.data as string);
 }
 
 // Creates a new code. It is sent only when the request belongs to someone.
 async function send(f: Flow, channel: Channel, now: number) {
+  if (process.env.OTP_MODE === "simulated" && !simulated())
+    throw new AuthError("Local OTP simulation is disabled here.", 503);
   const old = f.otp[channel]!;
+  const original = JSON.stringify(f);
   need(!old.done, "Already verified");
   const wait = Math.ceil((old.sent + COOLDOWN - now) / 1000);
   need(wait <= 0, `Wait ${wait}s before asking for another code`, 429);
-  limit("otp:" + old.to, 5, HOUR, now);
+  await limit("otp:" + old.to, 5, HOUR, now);
   const code = String(randomInt(1000000)).padStart(6, "0");
   f.otp[channel] = {
     to: old.to,
@@ -157,7 +187,17 @@ async function send(f: Flow, channel: Channel, now: number) {
     attempts: 0,
     sent: now,
   };
-  saveFlow(f, now);
+  if (old.hash) {
+    // Compare with the snapshot so concurrent resends cannot reopen a consumed flow.
+    const changed = await run(
+      "UPDATE flows SET data=? WHERE id=? AND data=? AND expires>?",
+      JSON.stringify(f),
+      f.id,
+      original,
+      now,
+    );
+    need(changed.rowsAffected === 1, "Request changed. Start again.", 409);
+  } else await saveFlow(f, now);
   const real = f.purpose === "signup" || f.purpose === "change" || !!f.user;
   if (simulated()) return real ? { [channel]: code } : {};
   if (real)
@@ -192,7 +232,7 @@ export async function resend(
   body: { flow?: unknown; channel?: unknown },
   now = Date.now(),
 ) {
-  const f = loadFlow(body.flow, now),
+  const f = await loadFlow(body.flow, now),
     channel = body.channel as Channel;
   need(channel === "email" || channel === "mobile", "Unknown channel");
   need(f.otp[channel], "Unknown channel");
@@ -209,7 +249,7 @@ export async function signup(body: Record<string, unknown>, now = Date.now()) {
   need(m.channel === "mobile", "Enter a 10-digit Indian mobile number");
   const password = checkPassword(body.password);
   need(
-    !byContact(e) && !byContact(m),
+    !(await byContact(e)) && !(await byContact(m)),
     "An account with this email or mobile already exists. Log in instead.",
     409,
   );
@@ -232,7 +272,7 @@ export async function otpStart(
   const f: Flow = {
     id: randomUUID(),
     purpose,
-    user: byContact(c)?.id,
+    user: (await byContact(c))?.id,
     otp: { [c.channel]: blank(c.to) },
   };
   return open(f, now);
@@ -245,11 +285,11 @@ export async function passwordLogin(
   const c = contact(body.identifier),
     key = "password:" + c.to;
   need(
-    count(key, 15 * 60000, now) < 5,
+    (await count(key, 15 * 60000, now)) < 5,
     "Too many failed logins. Try again in 15 minutes or reset your password.",
     429,
   );
-  const user = byContact(c),
+  const user = await byContact(c),
     given = typeof body.password === "string" ? body.password : "";
   // Hash even for unknown accounts so timing does not reveal them.
   const ok = await matches(
@@ -257,77 +297,89 @@ export async function passwordLogin(
     user?.password || "00:" + "0".repeat(128),
   );
   if (!user || !ok) {
-    hit(key, now);
+    await hit(key, now);
     need(false, "Incorrect login details", 401);
   }
-  sql().prepare("DELETE FROM hits WHERE key=?").run(key);
-  return session(user.id, now);
+  return atomic(async () => {
+    need(
+      (await userBy("id", user.id))?.password === user.password,
+      "Log in again",
+      401,
+    );
+    await run("DELETE FROM hits WHERE key=?", key);
+    return session(user.id, now);
+  });
 }
 
-export function session(user: string, now = Date.now()) {
+export async function session(user: string, now = Date.now()) {
   const token = randomBytes(32).toString("base64url");
-  sql()
-    .prepare("INSERT INTO sessions VALUES(?,?,?)")
-    .run(sha(token), user, now + SESSION_TTL);
+  await run(
+    "INSERT INTO sessions VALUES(?,?,?)",
+    sha(token),
+    user,
+    now + SESSION_TTL,
+  );
   return token;
 }
-export function sessionUser(token: string | undefined, now = Date.now()) {
+export async function sessionUser(token: string | undefined, now = Date.now()) {
   if (!token) return undefined;
-  const row = sql()
-    .prepare("SELECT user FROM sessions WHERE hash=? AND expires>?")
-    .get(sha(token), now);
-  return row ? userBy("id", row.user as string) : undefined;
+  const row = await one(
+    "SELECT user FROM sessions WHERE hash=? AND expires>?",
+    sha(token),
+    now,
+  );
+  return row ? await userBy("id", row.user as string) : undefined;
 }
-export const logout = (token: string | undefined) =>
-  token && sql().prepare("DELETE FROM sessions WHERE hash=?").run(sha(token));
+export const logout = async (token: string | undefined) =>
+  token && (await run("DELETE FROM sessions WHERE hash=?", sha(token)));
 
 export async function verify(
   body: Record<string, unknown>,
   current?: User,
   now = Date.now(),
 ): Promise<{ token?: string; done: boolean; verified?: Channel }> {
-  const f = loadFlow(body.flow, now),
-    channel = body.channel as Channel,
-    otp = channel === "email" || channel === "mobile" ? f.otp[channel] : null;
-  need(otp, "Unknown channel");
-  if (f.purpose === "change")
-    need(current?.id === f.user, "Log in to continue", 401);
-  const password =
-    f.purpose === "reset" ? checkPassword(body.password) : undefined;
-  if (!otp.done) {
-    need(
-      otp.attempts < MAX_ATTEMPTS,
-      "Too many attempts. Request a new code.",
-      429,
-    );
-    need(now <= otp.expires, "Code expired. Request a new code.", 410);
-    otp.attempts++;
-    saveFlow(f, now);
-    const given = sha(f.id + channel + text(body.code));
-    need(
-      timingSafeEqual(Buffer.from(given), Buffer.from(otp.hash)),
-      otp.attempts < MAX_ATTEMPTS
-        ? `Incorrect code. ${MAX_ATTEMPTS - otp.attempts} attempts left.`
-        : "Too many attempts. Request a new code.",
-    );
-    otp.done = true;
-    saveFlow(f, now);
-  }
-  if (!Object.values(f.otp).every((o) => o!.done))
-    return { done: false, verified: channel };
-  dropFlow(f.id);
-  if (f.purpose === "signup") {
-    const email = f.otp.email!.to,
-      mobile = f.otp.mobile!.to;
-    need(
-      !userBy("email", email) && !userBy("mobile", mobile),
-      "An account with this email or mobile already exists.",
-      409,
-    );
-    const id = randomUUID();
-    sql()
-      .prepare("INSERT INTO users VALUES(?,?,?,?,?,?,?)")
-      .run(
+  const result = await atomic(async () => {
+    const f = await loadFlow(body.flow, now),
+      channel = body.channel as Channel,
+      otp = channel === "email" || channel === "mobile" ? f.otp[channel] : null;
+    need(otp, "Unknown channel");
+    if (f.purpose === "change")
+      need(current?.id === f.user, "Log in to continue", 401);
+    const password =
+      f.purpose === "reset" ? checkPassword(body.password) : undefined;
+    if (!otp.done) {
+      need(
+        otp.attempts < MAX_ATTEMPTS,
+        "Too many attempts. Request a new code.",
+        429,
+      );
+      need(now <= otp.expires, "Code expired. Request a new code.", 410);
+      otp.attempts++;
+      await saveFlow(f, now);
+      const given = sha(f.id + channel + text(body.code));
+      if (!timingSafeEqual(Buffer.from(given), Buffer.from(otp.hash)))
+        return new AuthError(
+          otp.attempts < MAX_ATTEMPTS
+            ? `Incorrect code. ${MAX_ATTEMPTS - otp.attempts} attempts left.`
+            : "Too many attempts. Request a new code.",
+        );
+      otp.done = true;
+      await saveFlow(f, now);
+    }
+    if (!Object.values(f.otp).every((o) => o!.done))
+      return { done: false, verified: channel };
+    await dropFlow(f.id);
+    if (f.purpose === "signup") {
+      const email = f.otp.email!.to,
+        mobile = f.otp.mobile!.to;
+      need(
+        !(await userBy("email", email)) && !(await userBy("mobile", mobile)),
+        "An account with this email or mobile already exists.",
+        409,
+      );
+      const id = randomUUID();
+      await run(
+        "INSERT INTO users VALUES(?,?,?,?,?,?,?)",
         id,
         f.name!,
         email,
@@ -336,23 +388,33 @@ export async function verify(
         "{}",
         JSON.stringify(accountWallet()),
       );
-    grant(id);
-    return { done: true, token: session(id, now) };
-  }
-  need(f.user, "Incorrect code", 401);
-  if (f.purpose === "login") return { done: true, token: session(f.user, now) };
-  if (f.purpose === "reset") {
-    sql()
-      .prepare("UPDATE users SET password=? WHERE id=?")
-      .run(await hashPassword(password!), f.user);
-    sql().prepare("DELETE FROM sessions WHERE user=?").run(f.user);
+      await grant(id);
+      return { done: true, token: await session(id, now) };
+    }
+    need(f.user, "Incorrect code", 401);
+    if (f.purpose === "login")
+      return { done: true, token: await session(f.user, now) };
+    if (f.purpose === "reset") {
+      await run(
+        "UPDATE users SET password=? WHERE id=?",
+        await hashPassword(password!),
+        f.user,
+      );
+      await run("DELETE FROM sessions WHERE user=?", f.user);
+      return { done: true };
+    }
+    need(
+      !(await userBy(channel, otp.to)),
+      "That contact is already in use",
+      409,
+    );
+    await run(`UPDATE users SET ${channel}=? WHERE id=?`, otp.to, f.user);
+    // A new mobile number must bind a device again.
+    if (channel === "mobile") await resetUpi(f.user);
     return { done: true };
-  }
-  need(!userBy(channel, otp.to), "That contact is already in use", 409);
-  sql().prepare(`UPDATE users SET ${channel}=? WHERE id=?`).run(otp.to, f.user);
-  // A new mobile number must bind a device again.
-  if (channel === "mobile") resetUpi(f.user);
-  return { done: true };
+  });
+  if (result instanceof AuthError) throw result;
+  return result;
 }
 
 // A new account gets the ₹10,000 simulated allowance and no spending history.
@@ -362,14 +424,12 @@ export function accountWallet(): State {
   return s;
 }
 export const wallet = (user: User): State => JSON.parse(user.wallet);
-export const saveWallet = (id: string, s: State) =>
-  sql()
-    .prepare("UPDATE users SET wallet=? WHERE id=?")
-    .run(JSON.stringify(s), id);
+export const saveWallet = async (id: string, s: State) =>
+  await run("UPDATE users SET wallet=? WHERE id=?", JSON.stringify(s), id);
 
 // Credits each completion milestone once. The ledger id stops repeats.
-export function grant(id: string) {
-  const user = userBy("id", id)!;
+export async function grant(id: string) {
+  const user = (await userBy("id", id))!;
   const done = completion(JSON.parse(user.profile));
   let s = wallet(user);
   for (const step of Object.keys(rewardPaise)) {
@@ -386,15 +446,15 @@ export function grant(id: string) {
       // Wallet cap reached: it is credited on a later profile save.
     }
   }
-  saveWallet(id, s);
+  await saveWallet(id, s);
 }
 
-export function resetWallet(id: string) {
-  saveWallet(id, accountWallet());
-  grant(id);
+export async function resetWallet(id: string) {
+  await saveWallet(id, accountWallet());
+  await grant(id);
 }
 
-export function updateProfile(user: User, body: Record<string, unknown>) {
+export async function updateProfile(user: User, body: Record<string, unknown>) {
   const name = text(body.name),
     p: Profile = {};
   need(name.length >= 2 && name.length <= 60, "Enter your name");
@@ -426,10 +486,13 @@ export function updateProfile(user: User, body: Record<string, unknown>) {
     need(list.includes(v), "Choose a listed " + key);
     p[key as keyof Profile] = v;
   }
-  sql()
-    .prepare("UPDATE users SET name=?, profile=? WHERE id=?")
-    .run(name, JSON.stringify(p), user.id);
-  grant(user.id);
+  await run(
+    "UPDATE users SET name=?, profile=? WHERE id=?",
+    name,
+    JSON.stringify(p),
+    user.id,
+  );
+  await grant(user.id);
 }
 
 // Fresh password check before money is added to a signed-in wallet.
@@ -439,9 +502,13 @@ export async function confirmPassword(
   now = Date.now(),
 ) {
   const key = "password:step:" + user.id;
-  need(count(key, 15 * 60000, now) < 5, "Too many attempts. Try later.", 429);
+  need(
+    (await count(key, 15 * 60000, now)) < 5,
+    "Too many attempts. Try later.",
+    429,
+  );
   if (!(await matches(String(password ?? "").slice(0, 128), user.password))) {
-    hit(key, now);
+    await hit(key, now);
     need(false, "Incorrect password", 401);
   }
 }
@@ -453,14 +520,18 @@ export async function changeContact(
 ) {
   const c = contact(body.value),
     key = "password:change:" + user.id;
-  need(count(key, 15 * 60000, now) < 5, "Too many attempts. Try later.", 429);
+  need(
+    (await count(key, 15 * 60000, now)) < 5,
+    "Too many attempts. Try later.",
+    429,
+  );
   if (
     !(await matches(String(body.password ?? "").slice(0, 128), user.password))
   ) {
-    hit(key, now);
+    await hit(key, now);
     need(false, "Current password is incorrect", 401);
   }
-  need(!byContact(c), "That contact is already in use", 409);
+  need(!(await byContact(c)), "That contact is already in use", 409);
   return open(
     {
       id: randomUUID(),

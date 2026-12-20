@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { test, expect } from "vitest";
 import { seed, day, total } from "../src/data/seedData";
 import {
@@ -96,7 +97,11 @@ test("four language coach chips and proposal version", () => {
 });
 test("provider fallback without consent", async () => {
   const res = await POST(
-    new Request("http://localhost", { method: "POST", body: "{}" }),
+    new NextRequest("http://localhost", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }),
   );
   expect(await res.json()).toEqual({ live: false });
 });

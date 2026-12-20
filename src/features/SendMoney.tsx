@@ -917,6 +917,8 @@ function Insights({ s, u, paid }: { s: State; u: string; paid: Entry[] }) {
           question:
             "Give two short, practical suggestions about my money transfers.",
           page: "Send Money",
+          consent: true,
+          shareSummary: true,
           summary: facts,
         }),
       });
@@ -937,7 +939,8 @@ function Insights({ s, u, paid }: { s: State; u: string; paid: Entry[] }) {
           : "Transfers are within a week of your daily plan."}
       </p>
       <button className="alt" onClick={ask}>
-        Ask AI for suggestions (shares these totals with Google)
+        Ask Gemini · share monthly total, count, daily allowance and protected
+        amount
       </button>
       {tip && <p aria-live="polite">{tip}</p>}
     </section>
