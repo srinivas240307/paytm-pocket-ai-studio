@@ -6,7 +6,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint src tests",
-    "test": "vitest run tests/audit.test.ts tests/unit.test.ts tests/auth.test.ts src/tests/pocketInvariants.test.ts",
+    "test": "vitest run tests/future.test.ts tests/decision.test.ts tests/expensePredictor.test.ts tests/audit.test.ts tests/unit.test.ts tests/auth.test.ts src/tests/pocketInvariants.test.ts",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test"
   },

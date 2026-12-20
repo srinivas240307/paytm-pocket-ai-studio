@@ -239,6 +239,11 @@ export function Permissions({ s, u, page, go, persona, run, attempt }: Props) {
               "Compare up to 90 days of purchase dates, amounts and categories on this device. Turn off to stop forecasting.",
             ],
             [
+              "expenseForecast",
+              "AI Expense Predictor",
+              "Analyse up to six calendar months of purchases locally by date, merchant, amount and category for monthly forecasts.",
+            ],
+            [
               "categorise",
               "Transaction categorisation",
               "Use purchase history for optional category insights. Merchant codes still enforce checkout rules.",

@@ -2052,3 +2052,55 @@ body:has(.sheet) .guideButton {
 @media(max-width:600px){:root{--demo-height:44px}}
 
 .demoBanner[data-local-otp="no"] ~ main .demoContacts {display:none}
+
+.studioBanner.predictionLink, .expenses .expenseHero {
+  color: white;
+  background: linear-gradient(115deg, #052963, #0655ad 68%, #007b9e);
+}
+.expenses .expenseHero :is(small,p,h2) {color: white}
+.expenses .expenseHero h2 {font-size: 2rem; margin: 8px 0}
+.expenses small {display:block; margin: 6px 0; color: var(--sub)}
+.expenses summary {cursor:pointer; color:var(--accent);font-weight:650}
+.expenses .expenseBar {width:100%;padding:7px 0;text-align:left}
+.expenseBar>span {display:block;background:var(--tint);border-radius:6px;overflow:hidden}
+.expenseBar>span>i {display:block;height:8px;background:linear-gradient(90deg,#057bc5,#00baf2);transition:width .3s}
+.expenseBar[aria-expanded=true] {color:var(--accent)}
+.expenseBar[aria-expanded=true]>span>i {background:#9565ea}
+.expenses input[type=range] {width:100%;padding:0;accent-color:var(--accent)}
+.expenses .expenseWarn,.expenses .expenseOk {font-weight:700;margin:9px 0;color:var(--green)}
+.expenses .expenseWarn {color:#b23c1c}
+.dark .expenses .expenseWarn {color:#ffac91}
+.expenses section {min-width:0}
+
+.studioBanner.decisionLink {
+  color:var(--ink);
+  background:linear-gradient(115deg,var(--card),var(--tint));
+  border:1px solid var(--line);
+}
+.studioBanner.decisionLink small {color:var(--sub)}
+.studioBanner.decisionLink svg:first-child {color:var(--accent)}
+.decision .expenseHero .row, .decision .expenseHero .row span {color:white}
+.decision .expenseHero .row {border-color:#ffffff30}
+.decisionVerdict {background:linear-gradient(135deg,var(--tint),var(--card));border-top:3px solid #00baf2}
+.decision h3 {display:flex;align-items:center;gap:8px}
+.decision input[type=date] {min-width:0;max-width:100%;box-sizing:border-box}
+.decisionKey,.decisionTabs {display:flex;gap:6px;align-items:center;margin:12px 0}
+.decisionKey {flex-wrap:wrap;justify-content:space-between;font-size:12px}
+.decisionKey b:before {content:"";display:inline-block;width:18px;border-top:3px solid #079ac2;margin:0 5px 3px 0}
+.decisionKey b+b:before {border-top:3px dashed #9664ed}
+.decisionTabs button {flex:1;min-height:42px;background:var(--bg);border-radius:10px;font-weight:650}
+.decisionTabs button[aria-pressed=true] {color:#002455;background:#00baf2}
+.decision table {width:100%;table-layout:fixed;font-size:13px;font-variant-numeric:tabular-nums;margin:10px 0}
+.decision th,.decision td {text-align:right;padding:8px 2px;border-bottom:1px solid var(--line)}
+.decision th:first-child {text-align:left}
+.decision .row strong {text-align:right}
+.decision .row span {min-width:0}
+
+.studioBanner.futureLink {background:linear-gradient(115deg,#062861,#0759a4 72%,#0082a5)}
+.future .expenseHero h3 {color:white}
+.future .futureFocus {background:var(--tint);color:var(--accent)}
+.future summary {padding:8px 0}
+.future .decisionVerdict p {padding:10px 0;border-top:1px solid var(--line)}
+.future input[type=range] {min-height:32px}
+.future .row strong {max-width:55%}
+.future .recharts-wrapper, .future .recharts-surface {max-width:100%}

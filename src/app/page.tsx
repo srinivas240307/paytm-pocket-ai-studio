@@ -1,4 +1,13 @@
 "use client";
+import dynamicPredictor from "next/dynamic";
+import { ChartNoAxesCombined, Calculator as DecisionIcon } from "lucide-react";
+const Future = dynamicPredictor(() => import("../features/Future"), {
+  loading: () => <p>Loading financial simulator…</p>,
+});
+const Decision = dynamicPredictor(() => import("../features/Decision"), {
+  loading: () => <p>Loading purchase simulator…</p>,
+});
+const ExpensePredictor = dynamicPredictor(() => import("../features/ExpensePredictor"), {loading: () => <p>Loading expense predictor…</p>});
 import { forecast as savingsForecast } from "../engine/forecast";
 import {
   Permissions,
@@ -144,6 +153,9 @@ const tabs = ["Home", "Pockets", "Scan & Pay", "Ramya AI", "Activity"],
     "Platform",
     "Financial Growth",
     "Analytics",
+    "AI Expense Predictor",
+    "Can I Afford This?",
+    "AI Financial Future Simulator",
     "Business Impact",
   ];
 const times = [0, 7, 17, 25, 36, 43, 50, 61, 70, 80, 90];
@@ -162,6 +174,7 @@ export default function Page() {
   } = usePocketStore();
   const [u, user] = useState("Arjun"),
     [page, show] = useState("Home"),
+    [expenseLimits, setExpenseLimits] = useState<Record<string, string>>({}),
     [modal, sheet] = useState(""),
     [err, error] = useState(""),
     [notice, note] = useState(""),
@@ -553,6 +566,7 @@ export default function Page() {
     );
   }
   function reset() {
+    setExpenseLimits({});
     clearTimeout(timer.current);
     note("");
     step(-1);
@@ -824,6 +838,30 @@ export default function Page() {
         b={button("View all", () => go("Pockets"), "text")}
       />
       {strip}
+      <button className="studioBanner futureLink" onClick={() => go("AI Financial Future Simulator")}>
+        <ChartNoAxesCombined />
+        <div>
+          <b>AI Financial Future Simulator</b>
+          <small>Test decisions over the next 1–12 months</small>
+        </div>
+        <ChevronRight />
+      </button>
+      <button className="studioBanner decisionLink" onClick={() => go("Can I Afford This?")}>
+        <DecisionIcon />
+        <div>
+          <b>Can I Afford This?</b>
+          <small>Compare three months with and without a purchase</small>
+        </div>
+        <ChevronRight />
+      </button>
+      <button className="studioBanner predictionLink" onClick={() => go("AI Expense Predictor")}>
+        <ChartNoAxesCombined />
+        <div>
+          <b>AI Expense Predictor</b>
+          <small>Next month’s costs, trends and savings</small>
+        </div>
+        <ChevronRight />
+      </button>
       <button className="studioBanner" onClick={() => go("Wallet studio")}>
         <Layers />
         <div>
@@ -2272,6 +2310,31 @@ export default function Page() {
                 <Voice lang={lang} hear={hear} />
                 <Coach {...common} />
               </>
+            ) : page === "AI Financial Future Simulator" ? (
+              <Future
+                key={u}
+                s={s}
+                u={u}
+                limit={expenseLimits[u]}
+                allow={() => run({ k: "Preference", name: "expenseForecast", flag: true })}
+              />
+            ) : page === "Can I Afford This?" ? (
+              <Decision
+                key={u}
+                s={s}
+                u={u}
+                go={go}
+                allow={() => run({ k: "Preference", name: "expenseForecast", flag: true })}
+              />
+            ) : page === "AI Expense Predictor" ? (
+              <ExpensePredictor
+                key={u}
+                s={s}
+                u={u}
+                limit={expenseLimits[u]}
+                updateLimit={(value) => setExpenseLimits((limits) => ({ ...limits, [u]: value }))}
+                allow={(flag) => run({ k: "Preference", name: "expenseForecast", flag })}
+              />
             ) : page === "Analytics" ? (
               <Analytics {...common} />
             ) : page === "Business Impact" ? (

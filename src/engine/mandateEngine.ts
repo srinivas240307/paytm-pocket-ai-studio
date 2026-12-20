@@ -88,6 +88,7 @@ export function personalised(s: State, u: string) {
 }
 export const consentKeys = [
   "forecast",
+  "expenseForecast",
   "categorise",
   "offers",
   "share",
