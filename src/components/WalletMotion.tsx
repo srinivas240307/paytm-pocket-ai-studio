@@ -1,4 +1,4 @@
-import { useState, useId } from "react";
+import { useState } from "react";
 import { date, day, State } from "../data/seedData";
 import { history } from "../engine/aiAdvisor";
 import { money } from "../engine/walletEngine";
@@ -51,7 +51,6 @@ export function SpendWave({
   u: string;
   today: string;
 }) {
-  const id = useId();
   const [picked, pick] = useState(6);
   const rows = history(s, u).filter((e) => e.t <= s.t);
   const data = Array.from({ length: 7 }, (_, i) => {
@@ -65,14 +64,14 @@ export function SpendWave({
     };
   });
   const max = Math.max(1, ...data.map((d) => d.amount));
-  const y = data.map(({ amount }) => 50 - (42 * amount) / max);
-  const path = y
-    .slice(1)
-    .reduce(
-      (p, n, i) =>
-        p + ` C${45 + i * 50} ${y[i]} ${45 + i * 50} ${n} ${70 + i * 50} ${n}`,
-      `M20 ${y[0]}`,
-    );
+  // Axis in round steps: two equal intervals above zero.
+  const unit = 10 ** Math.floor(Math.log10(max / 2)),
+    step = [1, 2, 5, 10].map((k) => k * unit).find((k) => k * 2 >= max)!,
+    height = (v: number) => 82 - (64 * v) / (step * 2),
+    slot = 306 / 7,
+    x = (i: number) => 34 + (i + 0.5) * slot,
+    y = data.map(({ amount }) => height(amount)),
+    path = y.map((n, i) => (i ? "L" : "M") + `${x(i)} ${n}`).join(" ");
   const selected = data[picked];
   return (
     <div className="spendWave">
@@ -85,69 +84,39 @@ export function SpendWave({
           · {money(selected.amount)}
         </b>
       </div>
-      <svg viewBox="0 0 340 60" aria-hidden="true">
-        <defs>
-          <linearGradient id={id} x2="0" y2="1">
-            <stop stopColor="#00bcf2" stopOpacity=".42" />
-            <stop offset="1" stopColor="#00bcf2" stopOpacity=".015" />
-          </linearGradient>
-        </defs>
-        {[10, 30, 50].map((n) => (
-          <path
-            key={n}
-            d={`M0 ${n}H340`}
-            stroke="var(--line)"
-            strokeDasharray="3 4"
-          />
+      <svg viewBox="0 0 340 90" aria-hidden="true">
+        {[0, step, step * 2].map((v) => (
+          <g key={v}>
+            <path d={`M34 ${height(v)}H340`} stroke="var(--line)" />
+            <text className="axis" x="28" y={height(v) + 3} textAnchor="end">
+              {money(v)}
+            </text>
+          </g>
         ))}
-        <path
-          d={path + " V60 H20 Z"}
-          fill={`url(#${id})`}
-          className="waveFill"
-        />
         <path
           d={path}
           fill="none"
-          stroke="#00ace2"
-          strokeWidth="2.7"
-          strokeLinecap="round"
+          stroke="var(--accent)"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
           className="waveLine"
           pathLength="1"
         />
-        <path
-          d={path}
-          fill="none"
-          stroke="#a3f9ff"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          className="glint"
-          pathLength="1"
-        />
         {y.map((n, i) => (
-          <circle
-            key={i}
-            cx={20 + i * 50}
-            cy={n}
-            r="3"
-            fill="var(--card)"
-            stroke="#009dd4"
-            strokeWidth="1.8"
-          />
+          <g key={i}>
+            <circle
+              cx={x(i)}
+              cy={n}
+              r={i === picked ? 5 : 3.5}
+              fill={i === picked ? "var(--accent)" : "var(--card)"}
+              stroke="var(--accent)"
+              strokeWidth="2.2"
+            />
+            <text className="point" x={x(i)} y={n - 9} textAnchor="middle">
+              {money(data[i].amount)}
+            </text>
+          </g>
         ))}
-        <g
-          style={{
-            transform: `translate(${20 + picked * 50}px,${y[picked]}px)`,
-            transition: "transform .28s ease-out",
-          }}
-        >
-          <circle className="beacon" r="8" fill="#00bbef" />
-          <circle
-            r="5.5"
-            fill="var(--accent)"
-            stroke="var(--card)"
-            strokeWidth="2"
-          />
-        </g>
       </svg>
       <div className="daySelect" role="group" aria-label="Daily spending">
         {data.map(({ d, amount }, i) => (

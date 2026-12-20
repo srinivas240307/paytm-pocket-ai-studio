@@ -1199,28 +1199,16 @@ header .desktop {
   stroke-dasharray: 1;
   animation: trace 1.1s ease-out;
 }
-.waveFill {
-  animation: fadeIn 0.85s ease-out;
-}
-.glint {
-  stroke-dasharray: 0.065 0.935;
-  animation: glide 4s linear infinite;
-}
-.beacon {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: beacon 1.9s ease-out infinite;
-}
 .daySelect {
   display: flex;
   justify-content: space-between;
-  margin: -54px -1% 0;
+  margin: -88px 0 0 10%;
   position: relative;
 }
 .daily .daySelect button {
   font-size: 10px;
   color: var(--sub);
-  min-height: 74px;
+  min-height: 106px;
   display: flex;
   align-items: end;
   justify-content: center;
@@ -1583,4 +1571,478 @@ button:active {
     height: 54px;
     width: 58px;
   }
+}
+
+/* 44px minimum touch width; heights are already set above. */
+button {
+  min-width: 44px;
+}
+.avatar {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.top button,
+header button {
+  flex-shrink: 0;
+}
+.top button,
+header .motionControl {
+  min-width: 44px;
+}
+.top select {
+  flex-shrink: 0;
+  min-width: 92px;
+}
+.camera {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 16px;
+  background: #101010;
+}
+a.btn {
+  display: block;
+  text-align: center;
+}
+.brand {
+  color: inherit;
+  text-decoration: none;
+  min-height: 44px;
+}
+
+/* Account pages reuse the wallet cards, buttons and colour tokens. */
+main.auth {
+  overflow: auto;
+}
+.authBody {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 0 16px 32px;
+}
+.authBody h1 {
+  font-size: 24px;
+}
+.authBody section {
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.auth label {
+  display: block;
+  margin-top: 10px;
+}
+.auth input,
+.auth select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+}
+.auth .btn {
+  width: 100%;
+  margin-top: 12px;
+}
+.auth button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.auth progress {
+  width: 100%;
+  accent-color: #00baf2;
+}
+.authLinks,
+.accountLink {
+  color: var(--accent);
+}
+.authLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.authLinks a,
+.accountLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.accountLink {
+  margin-left: auto;
+}
+.accountLink + .motionControl {
+  margin-left: 0;
+}
+.spendWave .axis {
+  font-size: 9px;
+  fill: var(--sub);
+}
+.spendWave .point {
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+.daily .daySelect button {
+  min-width: 0;
+  padding-inline: 0;
+}
+
+/* Loading screen: the name in the theme colours, nothing else. */
+main.splash {
+  background: #002970;
+  justify-content: center;
+  align-items: center;
+}
+.splash h1 {
+  color: #00baf2;
+}
+.bell {
+  position: relative;
+}
+.bell .badge {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #d92d20;
+  color: white;
+  font-size: 10px;
+  line-height: 17px;
+}
+
+/* AI guide: sits outside <main>, so it carries its own colours. */
+.guideButton,
+.guidePanel {
+  position: fixed;
+  right: 12px;
+  bottom: 88px;
+  z-index: 30;
+}
+.guideButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 24px;
+  background: #002970;
+  color: white;
+  box-shadow: 0 6px 18px #00297055;
+}
+.guidePanel {
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(560px, calc(100dvh - 110px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: white;
+  color: #102748;
+  border: 1px solid #e2eaf3;
+  box-shadow: 0 12px 40px #00297033;
+}
+.guideHead,
+.guidePanel form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guidePanel > :not(.guideBody) {
+  flex-shrink: 0;
+}
+.guideHead b {
+  flex: 1;
+}
+.guideBody {
+  overflow: auto;
+  flex: 1;
+  min-height: 80px;
+}
+.guideBody p {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+.guideBody .user,
+.guideBody .model {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #f5f8fc;
+}
+.guideBody .user {
+  background: #ebf6ff;
+  margin-left: 32px;
+}
+.guideHead select {
+  width: auto;
+  flex: none;
+}
+.guideChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.guideChips button {
+  flex: none;
+  white-space: nowrap;
+  padding: 0 12px;
+  border: 1px solid #e2eaf3;
+  border-radius: 22px;
+  background: #f5f8fc;
+  color: #0056ae;
+  font-size: 12px;
+}
+.guidePanel form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #cbd8e6;
+  border-radius: 12px;
+}
+.guidePanel form button {
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #00baf2;
+  color: #002455;
+}
+.guidePanel button:disabled {
+  opacity: 0.5;
+}
+.guidePanel label,
+.guidePanel small {
+  font-size: 11px;
+  color: #576b84;
+}
+.guideHide {
+  background: none;
+  border: 0;
+  color: #576b84;
+  font-size: 11px;
+}
+
+/* Send Money */
+.send section {
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.send label {
+  display: block;
+  margin-top: 8px;
+}
+.send input:not([type="checkbox"]),
+.send select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+}
+.send .searchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.tiles button {
+  min-height: 64px;
+  padding: 6px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--accent);
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 0;
+  text-align: left;
+}
+.person i,
+.person img {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #002970;
+  color: #00baf2;
+  font-style: normal;
+  object-fit: cover;
+}
+.person small {
+  display: block;
+  color: var(--sub);
+}
+.send output {
+  display: block;
+  font-size: 40px;
+  font-weight: 800;
+}
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+.keypad button {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  font-size: 20px;
+  border-radius: 12px;
+  background: var(--tint);
+}
+.send .btn {
+  width: 100%;
+  margin-top: 10px;
+}
+.send pre {
+  white-space: pre-wrap;
+  text-align: left;
+}
+.result.Success h3 {
+  color: var(--green);
+}
+.result.Failed h3 {
+  color: #d92d20;
+}
+.result.Pending h3 {
+  color: #b76e00;
+}
+
+/* Universal QR scanner */
+.viewfinder {
+  position: relative;
+  margin: 10px 0;
+}
+.viewfinder::after {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  border: 3px solid #00baf2;
+  border-radius: 14px;
+  pointer-events: none;
+}
+.scanTools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.scanTools button,
+.scanTools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.scanTools input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  opacity: 0;
+}
+.scanTools label:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+/* UPI onboarding steps */
+.steps {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 10px 0;
+  color: var(--sub);
+}
+.steps li.done {
+  color: var(--green);
+}
+.steps li[aria-current="step"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+.auth .check input {
+  display: inline-block;
+  width: 18px;
+  min-height: 18px;
+  vertical-align: middle;
+}
+.linked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.linked span {
+  flex: 1;
+}
+.providerFlow {
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 10px;
+}
+
+/* Menu: a floating card of icon rows, the current or touched row tinted. */
+.sheet.menuSheet {
+  bottom: 12px;
+  width: min(calc(100% - 24px), 376px);
+  max-height: calc(100dvh - 24px);
+  padding: 18px 0;
+  border-radius: 32px;
+}
+.menuSheet .link {
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 0;
+  font-size: 17px;
+  font-weight: 500;
+}
+.menuSheet .link:hover,
+.menuSheet .link:active,
+.menuSheet .link:focus-visible {
+  background: #eef6ff;
+  filter: none;
+}
+.dark .menuSheet .link:hover {
+  background: var(--tint);
+}
+/* The floating guide button must not sit on top of an open sheet. */
+body:has(.sheet) .guideButton {
+  display: none;
+}
+.menuSheet .link > svg:last-child:not(:first-child) {
+  display: none;
 }

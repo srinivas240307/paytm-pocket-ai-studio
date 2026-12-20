@@ -12,3 +12,4 @@ pocket-site/
 *.zip
 screenshots/
 .DS_Store
+.data/

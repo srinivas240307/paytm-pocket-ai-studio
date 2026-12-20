@@ -74,6 +74,9 @@ test("studio incoming rules and cafe", async ({ page: p }) => {
   await click(p, "Add Money");
   await p.getByLabel("Amount ₹").fill("1000");
   await click(p, "Preview");
+  await p
+    .getByLabel("Confirmation code")
+    .fill(await p.getByTestId("add-code").innerText());
   await click(p, "Confirm & Apply");
   await click(p, "Approve rule");
   await click(p, "Scan & Pay");

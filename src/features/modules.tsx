@@ -3,7 +3,6 @@ import { Copilot } from "./Lab";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AudioLines, Check, Sparkles } from "lucide-react";
-import { BarChart, Bar, LineChart, Line, XAxis, Tooltip } from "recharts";
 import {
   State,
   MapN,
@@ -24,10 +23,16 @@ import {
   money as M,
   parse,
 } from "../engine/walletEngine";
-import { chips, intent, translate, advise, history } from "../engine/aiAdvisor";
-import { stats } from "../engine/safeToSpend";
+import {
+  chips,
+  intent,
+  translate,
+  advise,
+  history,
+  askedAmount,
+} from "../engine/aiAdvisor";
 import { Row, Diff, Select, Field } from "../components/ui";
-type Props = {
+export type Props = {
   s: State;
   u: string;
   lang: number;
@@ -43,12 +48,67 @@ export function Coach({ s, u, lang, run, go }: Props) {
     [busy, wait] = useState(false),
     [live, opt] = useState(false),
     [messages, add] = useState<
-      { q: string; tip?: string; result: ReturnType<typeof advise> }[]
+      {
+        q: string;
+        tip?: string;
+        text?: string;
+        result?: ReturnType<typeof advise>;
+      }[]
     >([]);
+  async function askPaytm(q: string) {
+    const past = messages
+      .filter((m) => m.text)
+      .slice(0, 3)
+      .reverse()
+      .flatMap((m) => [
+        { role: "user", text: m.q },
+        { role: "model", text: m.text },
+      ]);
+    const show = (text: string) => add([{ q, text }, ...messages]);
+    wait(true);
+    set("");
+    try {
+      const r = await fetch("/api/guide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "paytm",
+          question: q,
+          lang,
+          history: past,
+        }),
+      });
+      if (!r.ok || !r.body) throw new Error((await r.json()).error);
+      const reader = r.body.getReader(),
+        decode = new TextDecoder();
+      let text = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decode.decode(value, { stream: true });
+        show(text);
+      }
+      if (!text) throw new Error();
+    } catch (e) {
+      show(
+        (e instanceof Error && !(e instanceof TypeError) && e.message) ||
+          "Ramya AI is unavailable right now. Check your connection and try again.",
+      );
+    }
+    wait(false);
+  }
   async function ask(q: string) {
-    if (busy) return;
-    const i = intent(q),
-      result = advise(s, u, lang, i);
+    q = q.trim();
+    if (busy || !q) return;
+    const i = intent(q);
+    // Budget questions use the app's own figures; everything else is about Paytm.
+    if (
+      !chips.some((r) => r.includes(q)) &&
+      (i < 0 ||
+        /paytm|gateway|soundbox|one ?97|founder|founded|how .*work/i.test(q))
+    )
+      return askPaytm(q);
+    const result = advise(s, u, lang, i, askedAmount(q));
     run(
       {
         k: "Proposal",
@@ -62,7 +122,7 @@ export function Coach({ s, u, lang, run, go }: Props) {
     wait(true);
     set("");
     let tip;
-    if (live)
+    if (live && i >= 0)
       try {
         const r = await (
           await fetch("/api/coach", {
@@ -87,6 +147,12 @@ export function Coach({ s, u, lang, run, go }: Props) {
           />{" "}
           Optional Live AI tips · share topic and language only
         </label>
+        <p>
+          <small>
+            Ask Ramya AI about Paytm. Those questions are sent to Google Gemini;
+            answers may be out of date and are not from Paytm.
+          </small>
+        </p>
         <div className="flex gap-2">
           <button
             aria-label="Insert budget question"
@@ -95,8 +161,8 @@ export function Coach({ s, u, lang, run, go }: Props) {
             <AudioLines />
           </button>
           <input
-            aria-label="Ask coach"
-            placeholder="Ask Pocket AI"
+            aria-label="Ask Ramya AI"
+            placeholder="Ask about Paytm or your budget"
             value={q}
             onChange={(e) => set(e.target.value)}
             onKeyDown={(e) => {
@@ -106,44 +172,55 @@ export function Coach({ s, u, lang, run, go }: Props) {
           <button onClick={() => ask(q)}>Ask</button>
         </div>
       </section>
-      {busy && <p className="animate-pulse">Pocket AI •••</p>}
-      {messages.map(({ q, tip, result: { answer, action } }, i) => (
-        <section key={i}>
-          <p>{q}</p>
-          <small>Smart Rule Engine (Demo)</small>
-          <h3>{answer}</h3>
-          {action?.name === "Goa" && (
-            <button className="alt" onClick={() => go("Goa trip")}>
-              Pool with friends
-            </button>
-          )}
-          {tip && <p>Live AI · {tip}</p>}
-          {action && action.version !== s.log.length && (
-            <small>Previous plan · ask again for an updated preview.</small>
-          )}
-          {action && action.version === s.log.length && (
-            <>
-              {action.parts && <Diff b={balance(s, u)} d={action.parts} />}
-              <button className="btn" onClick={() => run(action)}>
-                {translate("Apply Plan", lang)}
+      {busy && <p className="animate-pulse">Ramya AI •••</p>}
+      {messages.map(({ q, tip, text, result }, i) => {
+        if (!result)
+          return (
+            <section key={i} aria-live="polite">
+              <p>{q}</p>
+              <small>Ramya AI · Google Gemini</small>
+              <p style={{ whiteSpace: "pre-wrap" }}>{text}</p>
+            </section>
+          );
+        const { answer, action } = result;
+        return (
+          <section key={i}>
+            <p>{q}</p>
+            <small>Smart Rule Engine (Demo)</small>
+            <h3>{answer}</h3>
+            {action?.name === "Goa" && (
+              <button className="alt" onClick={() => go("Goa trip")}>
+                Pool with friends
               </button>
-              {action.k === "Rule" && (
-                <button
-                  className="alt"
-                  onClick={() => {
-                    const fresh = advise(s, u, lang, 3);
-                    if (fresh.action) fresh.action.k = "Move";
-                    fresh.answer = translate("Current cycle", lang);
-                    add([{ q, result: fresh }, ...messages]);
-                  }}
-                >
-                  Apply to current cycle
+            )}
+            {tip && <p>Live AI · {tip}</p>}
+            {action && action.version !== s.log.length && (
+              <small>Previous plan · ask again for an updated preview.</small>
+            )}
+            {action && action.version === s.log.length && (
+              <>
+                {action.parts && <Diff b={balance(s, u)} d={action.parts} />}
+                <button className="btn" onClick={() => run(action)}>
+                  {translate("Apply Plan", lang)}
                 </button>
-              )}
-            </>
-          )}
-        </section>
-      ))}
+                {action.k === "Rule" && (
+                  <button
+                    className="alt"
+                    onClick={() => {
+                      const fresh = advise(s, u, lang, 3);
+                      if (fresh.action) fresh.action.k = "Move";
+                      fresh.answer = translate("Current cycle", lang);
+                      add([{ q, result: fresh }, ...messages]);
+                    }}
+                  >
+                    Apply to current cycle
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
       {chips.map(([key]) => (
         <button
           key={key}
@@ -337,17 +414,19 @@ export function Ecosystem({
             <p>Open Parent view to manage the allowance.</p>
           )}
         </section>
-        {Object.entries(s.requests).map(([id, q]) => (
-          <section key={id}>
-            {M(q.amount)} · {q.status}
-            {q.status === "Pending" && u === "Sunita" && (
-              <>
-                {btn("Approve", () => run({ k: "Approve", ref: id }))}
-                {btn("Decline", () => run({ k: "Decline", ref: id }), true)}
-              </>
-            )}
-          </section>
-        ))}
+        {Object.entries(u === "Arjun" || u === "Sunita" ? s.requests : {}).map(
+          ([id, q]) => (
+            <section key={id}>
+              {M(q.amount)} · {q.status}
+              {q.status === "Pending" && u === "Sunita" && (
+                <>
+                  {btn("Approve", () => run({ k: "Approve", ref: id }))}
+                  {btn("Decline", () => run({ k: "Decline", ref: id }), true)}
+                </>
+              )}
+            </section>
+          ),
+        )}
         {error}
       </>
     );
@@ -615,124 +694,6 @@ export function Ecosystem({
 }
 function GiftTitle() {
   return <h3>Bengaluru Cafe</h3>;
-}
-export function Analytics({ s, u }: Props) {
-  const h = history(s, u),
-    cats: MapN = {};
-  h.forEach(
-    (e) =>
-      (cats[e.category || "Other"] =
-        (cats[e.category || "Other"] || 0) - e.principal),
-  );
-  const daily = Array.from({ length: 90 }, (_, i) => {
-    const t = s.t - (89 - i) * day;
-    return {
-      name: date(t).slice(5),
-      x: h
-        .filter((e) => date(e.t) === date(t))
-        .reduce((a, e) => a - e.principal, 0),
-      balance: total(balance(s, u, t)),
-    };
-  });
-  const forecast = daily.map((z, i) => ({
-    ...z,
-    y:
-      i >= 7
-        ? Math.floor(daily.slice(i - 7, i).reduce((a, e) => a + e.x, 0) / 7)
-        : undefined,
-  }));
-  const months = [0, 30, 60].map((n, i) => ({
-    name: ["First 30", "Next 30", "Last 30"][i],
-    x: daily.slice(n, n + 30).reduce((a, z) => a + z.x, 0),
-  }));
-  function chart(
-    title: string,
-    data: { name: string; x: number; y?: number }[],
-    line = false,
-  ) {
-    return (
-      <section>
-        <h3>{title}</h3>
-        {!data.length ? (
-          "No data"
-        ) : (
-          <>
-            {line ? (
-              <LineChart width={274} height={145} data={data}>
-                <XAxis dataKey="name" fontSize={10} />
-                <Tooltip formatter={(x) => M(Number(x))} />
-                <Line dataKey="x" stroke="#00baf2" dot={false} />
-                <Line dataKey="y" stroke="#f98a45" dot={false} />
-              </LineChart>
-            ) : (
-              <BarChart width={274} height={145} data={data}>
-                <XAxis dataKey="name" fontSize={10} />
-                <Tooltip formatter={(x) => M(Number(x))} />
-                <Bar dataKey="x" fill="#00a6dc" />
-              </BarChart>
-            )}
-            <details>
-              <summary>View amounts</summary>
-              {data.map((z) => (
-                <Row
-                  key={z.name}
-                  a={z.name}
-                  b={M(z.x) + (z.y !== undefined ? " vs " + M(z.y) : "")}
-                />
-              ))}
-            </details>
-          </>
-        )}
-      </section>
-    );
-  }
-  return (
-    <>
-      <p>
-        {h.length} payments · last 30 days {M(months[2].x)} vs {M(months[1].x)}{" "}
-        prior.
-      </p>
-      {chart("Monthly expenditure", months)}
-      {chart(
-        "Category breakdown",
-        Object.entries(cats).map(([name, x]) => ({ name, x })),
-      )}
-      {chart(
-        "Closing balance",
-        daily.map((z) => ({ ...z, x: z.balance })),
-        true,
-      )}
-      {chart("Actual vs forecast", forecast, true)}
-      <p>Orange forecast uses the previous seven days only.</p>
-      <section>
-        <Row
-          a="Recurring merchants"
-          b={
-            new Set(
-              h
-                .filter((e) => h.filter((z) => z.name === e.name).length > 2)
-                .map((e) => e.name),
-            ).size
-          }
-        />
-        <Row
-          a="Above twice prior forecast"
-          b={forecast.filter((z) => z.y && z.x > 2 * z.y).length}
-        />
-        <Row
-          a="Projected cycle close"
-          b={M(
-            stats(s, u).wallet - (forecast.at(-1)?.y || 0) * stats(s, u).days,
-          )}
-        />
-        {s.goals
-          .filter((g) => g.u === u)
-          .map((g, i) => (
-            <Row key={i} a={g.name} b={M(g.saved) + " / " + M(g.target)} />
-          ))}
-      </section>
-    </>
-  );
 }
 const labels = [
   "Wallet adoption %",

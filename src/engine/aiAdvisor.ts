@@ -1,5 +1,5 @@
 import { State, day, date, MapN } from "../data/seedData";
-import { active, balance, money as M, Action } from "./walletEngine";
+import { active, balance, money as M, Action, parse } from "./walletEngine";
 import { stats } from "./safeToSpend";
 const rows =
   `How much can I spend today?|आज कितना खर्च कर सकता हूँ?|ఈరోజు ఎంత ఖర్చు చేయగలను?|ಇಂದು ಎಷ್ಟು ಖರ್ಚು ಮಾಡಬಹುದು?
@@ -13,7 +13,7 @@ Explain my budget in Telugu.|तेलुगु में बजट समझा
 Home|होम|హోమ్|ಮುಖಪುಟ
 Pockets|पॉकेट|పాకెట్లు|ಪಾಕೆಟ್
 Scan & Pay|स्कैन करें|స్కాన్ చేయండి|ಸ್ಕ್ಯಾನ್ ಮಾಡಿ
-AI Coach|AI कोच|AI కోచ్|AI ಕೋಚ್
+Ramya AI|Ramya AI|Ramya AI|Ramya AI
 Activity|गतिविधि|లావాదేవీలు|ಚಟುವಟಿಕೆ
 Wallet balance|वॉलेट बैलेंस|వాలెట్ నిల్వ|ವಾಲೆಟ್ ಮೊತ್ತ
 Add Money|पैसे जोड़ें|జమ చేయండి|ಹಣ ಸೇರಿಸಿ
@@ -21,7 +21,7 @@ Send Money|भेजें|పంపండి|ಕಳಿಸಿ
 History|इतिहास|చరిత్ర|ಇತಿಹಾಸ
 Safe to spend|खर्च की सीमा|ఖర్చు పరిమితి|ಖರ್ಚಿನ ಮಿತಿ
 Why?|क्यों?|ఎందుకు?|ಏಕೆ?
-today|आज|ఈ రోజు|ಇಂದು
+Today|आज|ఈ రోజు|ಇಂದು
 You're safe to spend|खर्च की सीमा|ఖర్చు పరిమితి|ವೆಚ್ಚದ ಮಿತಿ
 Protected|सुरक्षित|భద్రం|ಸುರಕ್ಷಿತ
 days left|दिन शेष|రోజులు మిగిలాయి|ದಿನ ಬಾಕಿ
@@ -97,8 +97,20 @@ export function history(s: State, u: string) {
     ...active(s, u),
   ].filter((e) => e.t >= s.t - 90 * day);
 }
-export function advise(s: State, u: string, l: number, i: number) {
-  const t = stats(s, u, 250000),
+// The purchase amount in a question, in paise. Unmarked numbers need 3+ digits.
+export function askedAmount(q: string) {
+  const m =
+    q.match(/(?:₹|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d{1,2})?)/i) ||
+    q.match(/\b(\d[\d,]{2,}(?:\.\d{1,2})?)\b/);
+  if (!m) return undefined;
+  try {
+    return parse(m[1].replaceAll(",", ""));
+  } catch {
+    return undefined;
+  }
+}
+export function advise(s: State, u: string, l: number, i: number, x = 250000) {
+  const t = stats(s, u, x),
     b = balance(s, u),
     h = history(s, u);
   const sums: MapN = {};
@@ -124,6 +136,8 @@ export function advise(s: State, u: string, l: number, i: number) {
         .join(" · ") || "₹0";
   if (i === 2)
     answer =
+      M(x) +
+      " · " +
       T("Shopping") +
       " " +
       M(b.Shopping || 0) +

@@ -55,8 +55,8 @@ import {
   Activity,
   Clock3,
 } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
-import { PieChart, Pie, Cell } from "recharts";
+import dynamic from "next/dynamic";
+import { menuIcons } from "../components/menuIcons";
 import {
   State,
   seed,
@@ -87,7 +87,9 @@ import {
 } from "../engine/walletEngine";
 import { stats } from "../engine/safeToSpend";
 import { monitor, probes } from "../engine/invariants";
-import { usePocketStore } from "../store/usePocketStore";
+import type { Upi } from "../engine/upi";
+import { useGuide } from "../lib/guide";
+import { usePocketStore, storageKey } from "../store/usePocketStore";
 import {
   Row,
   Diff,
@@ -98,8 +100,27 @@ import {
   Select,
   label,
 } from "../components/ui";
-import { Ecosystem, Coach, Impact, Analytics } from "../features/modules";
+import { Ecosystem, Coach, Impact } from "../features/modules";
 import { translate } from "../engine/aiAdvisor";
+// Charts load separately so the wallet paints without the chart library.
+const loadDonut = () => import("../components/Donut");
+const loadAnalytics = () => import("../features/Analytics");
+// If a chunk cannot load, leave the chart out; its amounts are listed anyway.
+const Donut = dynamic(
+  () => loadDonut().catch(() => ({ default: () => null })),
+  {
+    ssr: false,
+  },
+);
+const Analytics = dynamic(
+  () => loadAnalytics().catch(() => ({ default: () => null })),
+  { ssr: false },
+);
+const loadScanner = () => import("../features/UpiScanner");
+const UpiScanner = dynamic(loadScanner, { ssr: false });
+const SendMoney = dynamic(() => import("../features/SendMoney"), {
+  ssr: false,
+});
 const scenes = [
   "Why keep ₹10,000 here?",
   "Approve your pocket plan",
@@ -112,8 +133,9 @@ const scenes = [
   "Family & Financial Growth",
   "Explore business impact",
 ];
-const tabs = ["Home", "Pockets", "Scan & Pay", "AI Coach", "Activity"],
+const tabs = ["Home", "Pockets", "Scan & Pay", "Ramya AI", "Activity"],
   extras = [
+    "Send Money",
     "Wallet studio",
     ...safety,
     "What If",
@@ -128,7 +150,16 @@ const times = [0, 7, 17, 25, 36, 43, 50, 61, 70, 80, 90];
 const uid = () => "PA-" + crypto.randomUUID().slice(0, 12).toUpperCase();
 type Input = Omit<Action, "id" | "u"> & { u?: string; id?: string };
 export default function Page() {
-  const { s, save, load, ready } = usePocketStore();
+  const {
+    s,
+    save,
+    load,
+    reset: resetWallet,
+    ready,
+    account,
+    problem,
+    addMoney,
+  } = usePocketStore();
   const [u, user] = useState("Arjun"),
     [page, show] = useState("Home"),
     [modal, sheet] = useState(""),
@@ -147,9 +178,12 @@ export default function Page() {
     [scene, step] = useState(-1),
     [result, results] = useState<string[]>([]),
     [epoch, resetKey] = useState(0);
+  const [seen, setSeen] = useState<string[]>([]);
+  const [secret, typeSecret] = useState("");
+  const [scanned, setScanned] = useState<Upi>();
   const current = useRef(s),
     snap = useRef<State[]>([]),
-    backup = useRef({ s, u, page }),
+    backup = useRef({ u, page }),
     timer = useRef(0);
   useEffect(() => {
     load();
@@ -164,6 +198,18 @@ export default function Page() {
     theme(!dark);
   }
   current.current = s;
+  // Signed-in users see their own name on the main wallet.
+  const you = account?.name.split(" ")[0],
+    shown = (q: string) => (q === "Arjun" && you ? you : q);
+  useEffect(() => {
+    if (problem) error(problem);
+  }, [problem]);
+  useEffect(() => {
+    const i = ["English", "हिंदी", "తెలుగు", "ಕನ್ನಡ"].indexOf(
+      account?.language || "",
+    );
+    if (i >= 0) language(i);
+  }, [account?.language]);
   const limits = walletLimits(s, u);
   const demo = scene >= 0,
     T = (x: string) => translate(x, lang),
@@ -179,18 +225,79 @@ export default function Page() {
     movable = available.filter(
       (p) => !meta[p]?.restrict && p !== "Reward Cash",
     );
+  // Another tab changed the wallet: reload it instead of overwriting it.
+  useEffect(() => {
+    if (demo) return;
+    const sync = (e: StorageEvent) => {
+      if (e.key === storageKey || e.key === null) load();
+    };
+    addEventListener("storage", sync);
+    return () => removeEventListener("storage", sync);
+  }, [demo, load]);
+  // Warm the chart chunks so they still open if the network drops.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (!navigator.onLine) return;
+      loadDonut().catch(() => {});
+      loadAnalytics().catch(() => {});
+      loadScanner().catch(() => {});
+    }, 1000);
+    return () => clearTimeout(t);
+  }, []);
   const log = s.log
     .filter(
       (e) =>
         e.u === u || e.other === u || (e.k === "Batch" && e.name.includes(u)),
     )
     .reverse();
+  // Things that arrived for this profile and have not been opened yet.
+  const owner = (account?.name || "") + "|" + u + "|";
+  const unread = [
+    ...Object.entries(s.reminders)
+      .filter(([, z]) => z.u === u)
+      .map(([id]) => "reminder:" + id),
+    ...Object.entries(s.requests)
+      .filter(([, q]) =>
+        u === "Sunita"
+          ? q.status === "Pending"
+          : u === "Arjun" && q.status === "Decline",
+      )
+      .map(([id]) => "request:" + id),
+    ...log
+      .filter((e) => e.u !== u || e.k === "Milestone")
+      .map((e) => "entry:" + e.id),
+  ]
+    .map((id) => owner + id)
+    .filter((id) => !seen.includes(id));
+  const unreadKey = unread.join();
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("pocket-read") || "[]");
+      if (Array.isArray(saved)) setSeen(saved);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (modal !== "Notifications" || !unreadKey) return;
+    setSeen((old) => {
+      const next = [...old, ...unreadKey.split(",")].slice(-500);
+      localStorage.setItem("pocket-read", JSON.stringify(next));
+      return next;
+    });
+  }, [modal, unreadKey]);
+  // Tell the guide which screen is open.
+  const guideSummary = `Balance ${M(st.wallet)}, safe to spend today ${M(st.left)}, ${st.days} days left. Pockets: ${pockets
+    .map((p) => p + " " + M(b[p]))
+    .join(", ")}`;
+  useEffect(() => {
+    useGuide.setState({ view: page, summary: guideSummary, touring: demo });
+  }, [page, guideSummary, demo]);
+  const guideOff = useGuide((g) => g.hidden);
   const tx = s.log.find((e) => e.id === v.tx),
     pay = active(s, u),
     latest = active(s).at(-1),
     shop = v.shop || shops[0],
     cat = cats[shops.indexOf(shop)],
-    amt = Number(v.amount) * 100,
+    amt = Math.round(Number(v.amount) * 100),
     source = v.source || cat;
   function set(k: string, x: string) {
     values((z) => ({ ...z, [k]: x }));
@@ -257,10 +364,15 @@ export default function Page() {
   }
   function run(input: Input, done?: (id: string) => void) {
     safe(() => {
-      const a = { id: uid(), u, version: s.log.length, ...input },
+      const a = {
+          id: uid(),
+          u,
+          version: current.current.log.length,
+          ...input,
+        },
         next = apply(current.current, a);
       if (demo) snap.current.length = scene + 1;
-      save(next, demo);
+      save(next, demo, a);
       current.current = next;
       error("");
       if (done) done(a.id);
@@ -270,7 +382,46 @@ export default function Page() {
       }
     });
   }
+  // Guests have no password, so they retype a one-time demo code.
+  const demoCode = String(
+    parseInt((pending?.id || "0").replace(/[^0-9a-f]/gi, "").slice(-7), 16) %
+      1000000,
+  ).padStart(6, "0");
+  async function addFunds() {
+    if (!pending) return;
+    if (!account) {
+      if (secret !== demoCode)
+        return error("Enter the confirmation code shown");
+      run(pending, s.prefs[u + "split"] ? () => go("Pocket Rules") : undefined);
+      return;
+    }
+    try {
+      await addMoney(pending as Action, secret);
+      open("");
+      toast("Money added · " + pending.id);
+    } catch (e) {
+      error((e as Error).message);
+    }
+  }
+  // Money leaves a signed-in wallet only after the server checks the password.
+  async function transfer(input: Input, secret: string) {
+    const needsPassword = ["Send", "BankSend"].includes(input.k);
+    if (account && needsPassword) {
+      const a = { id: uid(), u, version: s.log.length, ...input } as Action;
+      try {
+        await addMoney(a, secret);
+        return a.id;
+      } catch (e) {
+        error((e as Error).message);
+        return undefined;
+      }
+    }
+    let done: string | undefined;
+    run(input, (id) => (done = id));
+    return done;
+  }
   function confirmAction(input: Input) {
+    typeSecret("");
     preview({ u, id: uid(), version: s.log.length, ...input });
     open("Confirm");
   }
@@ -408,7 +559,9 @@ export default function Page() {
     note("");
     step(-1);
     snap.current = [];
-    save(seed());
+    resetWallet();
+    setSeen([]);
+    localStorage.removeItem("pocket-read");
     persona("Arjun");
     language(0);
     privacy(false);
@@ -420,7 +573,7 @@ export default function Page() {
   }
   function tour(i: number, restart = false) {
     if (i < 0 || i > 9) {
-      save(backup.current.s, true);
+      load();
       persona(backup.current.u, backup.current.page);
       step(-1);
       return;
@@ -429,7 +582,7 @@ export default function Page() {
       language(0);
       easy(false);
       privacy(false);
-      if (!demo) backup.current = { s, u, page };
+      if (!demo) backup.current = { u, page };
       snap.current = [seed(true)];
     } else snap.current[scene] = s;
     if (i === 2 && i > scene && !s.log.some((e) => e.k === "Allocate"))
@@ -485,6 +638,10 @@ export default function Page() {
       {T(t)}
     </button>
   );
+  const row = (t: string, fn: () => void) => {
+    const Icon = menuIcons[t] || ArrowRight;
+    return link(t, fn, <Icon size={24} strokeWidth={1.8} />);
+  };
   const link = (
     t: string,
     fn: () => void,
@@ -537,7 +694,13 @@ export default function Page() {
               {e.k === "Pay" && !pay.includes(e) ? " · Refunded" : ""}
             </small>
           </span>
-          {M(e.other === u || e.k === "Batch" ? total(e.credit!) : e.principal)}
+          {M(
+            e.other === u || e.k === "Batch"
+              ? total(e.credit!)
+              : e.payee && !e.principal
+                ? e.amount
+                : e.principal,
+          )}
         </button>
       ))
     ) : (
@@ -596,7 +759,10 @@ export default function Page() {
             <span>↗</span>{" "}
           </button>
         )}
-        <h1 key={st.wallet}>{hide ? "••••••" : M(st.wallet)}</h1>
+        <h1 key={st.wallet}>
+          <span className="sr-only">Paytm Pocket AI wallet balance </span>
+          {hide ? "••••••" : M(st.wallet)}
+        </h1>
         <div className="actions">
           {[Plus, ArrowUpRight, ScanLine, History].map((I, i) => {
             const t = ["Add Money", "Send Money", "Scan & Pay", "History"][i];
@@ -604,7 +770,9 @@ export default function Page() {
               <button
                 key={t}
                 onClick={() =>
-                  i < 2 ? open(t, {}) : go(tabs[i === 2 ? 2 : 4])
+                  i === 0
+                    ? open(t, {})
+                    : go(i === 1 ? t : tabs[i === 2 ? 2 : 4])
                 }
               >
                 <i>
@@ -625,7 +793,7 @@ export default function Page() {
           </button>
         </div>
         <h2 key={st.left}>
-          {hide ? "••••" : M(st.left)} <small>{T("today")}</small>
+          {hide ? "••••" : M(st.left)} <small>{T("Today")}</small>
         </h2>
         {!hide && (
           <>
@@ -649,7 +817,7 @@ export default function Page() {
               a={T("Protected") + " · " + M(st.locked)}
               b={st.days + " " + T("days left")}
             />
-            {!simple && <SpendWave s={s} u={u} today={T("today")} />}
+            {!simple && <SpendWave s={s} u={u} today={T("Today")} />}
           </>
         )}
       </section>
@@ -715,7 +883,7 @@ export default function Page() {
         <>
           <section>
             {!s.prefs[u + "mute"] &&
-              link("AI Insights", () => go("AI Coach"), <Sparkles />)}
+              link("AI Insights", () => go("Ramya AI"), <Sparkles />)}
             {link(
               "Nearby offers · " + M(r.earned) + " earned",
               () => go("Merchant Circles"),
@@ -768,21 +936,10 @@ export default function Page() {
         <>
           <section>
             <div className="donut">
-              <PieChart width={200} height={200}>
-                <Pie
-                  data={pockets.map((name) => ({ name, value: b[name] }))}
-                  dataKey="value"
-                  innerRadius={69}
-                  outerRadius={94}
-                  paddingAngle={2}
-                  isAnimationActive={false}
-                  onClick={(e) => open("Pocket", { p: e.name! })}
-                >
-                  {pockets.map((p, i) => (
-                    <Cell key={p} fill={colors[i % 7]} />
-                  ))}
-                </Pie>
-              </PieChart>
+              <Donut
+                data={pockets.map((name) => ({ name, value: b[name] }))}
+                open={(p) => open("Pocket", { p })}
+              />
               <b>{M(st.wallet)}</b>
             </div>
             {pockets.map((q) => (
@@ -830,13 +987,16 @@ export default function Page() {
         {button("Try interoperable QR", () => scan(9), "alt")}
         {button("Voice to confirm", () => open("Voice command"), "alt")}
       </section>
-      <section className="center">
-        <div className="qr">
-          <QRCodeSVG value="DEMO:nonpayable" size={120} />
-        </div>
-        <p>{T("Simulated scanner · Select a demo QR")}</p>
-      </section>
+      {!demo && navigator.onLine && (
+        <UpiScanner
+          onFound={(found) => {
+            setScanned(found);
+            go("Send Money");
+          }}
+        />
+      )}
       <section>
+        <p>{T("Simulated scanner · Select a demo QR")}</p>
         {shops.map((q, i) => (
           <button key={q} className="link" onClick={() => scan(i)}>
             <Icon p={cats[i]} />
@@ -935,6 +1095,7 @@ export default function Page() {
       {button("Show all", () => set("all", "1"), "text")}
     </section>
   );
+  const family = u === "Arjun" || u === "Sunita";
   function content() {
     const x = pending?.x || 0,
       bonus = offer(s, shop, x).reward,
@@ -946,17 +1107,22 @@ export default function Page() {
     const net = amt - (v.voucher ? 5000 : 0),
       short = net - (b[source] || 0),
       dt = date(nextMonth.getTime());
+    const mine = tx?.u === u,
+      txAmount = tx ? (mine ? tx.amount : total(tx.credit || {})) : 0,
+      demoNotice = "DEMO — NO MONEY TRANSFERRED";
     const detail =
       tx &&
       [
-        "DEMO · No money transferred",
-        tx.name,
-        tx.k + " " + M(tx.amount),
+        demoNotice,
+        mine ? tx.name : "From " + tx.u,
+        tx.k + " " + M(txAmount),
         tx.id,
         new Date(tx.t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
           " IST",
-        ...Object.entries(tx.d).map(([p, x]) => p + " " + M(x)),
-        "Reward " + M(tx.reward || 0),
+        ...Object.entries((mine ? tx.d : tx.credit) || {}).map(
+          ([p, x]) => p + " " + M(x),
+        ),
+        ...(mine ? ["Reward " + M(tx.reward || 0)] : []),
       ].join("\n");
     switch (modal) {
       case "Voice command":
@@ -1123,20 +1289,20 @@ export default function Page() {
       case "Menu":
         return (
           <>
-            {button("Launch Demo", () => {
+            {row("Launch Demo", () => {
               open("");
               tour(0, true);
             })}
-            {link("Judge's Demo & Architecture", () => open("Judge"))}
-            {extras.map((q) => link(q, () => go(q)))}
-            {link("RBI wallet limits", () => open("RBI wallet limits"))}
-            {link("Failure Lab", () => open("Failure Lab"))}
-            {link(dark ? "Light mode" : "Dark mode", switchTheme)}
-            {link(simple ? "Standard mode" : "Simple mode", () =>
-              easy(!simple),
+            {row("Judge's Demo & Architecture", () => open("Judge"))}
+            {extras.map((q) => row(q, () => go(q)))}
+            {row("RBI wallet limits", () => open("RBI wallet limits"))}
+            {row("Failure Lab", () => open("Failure Lab"))}
+            {row(simple ? "Standard mode" : "Simple mode", () => easy(!simple))}
+            {row(sound ? "Mute chime" : "Enable chime", () => chime(!sound))}
+            {row(guideOff ? "Show AI guide" : "Hide AI guide", () =>
+              useGuide.getState().hide(!guideOff),
             )}
-            {link(sound ? "Mute chime" : "Enable chime", () => chime(!sound))}
-            {link("Reset Demo State", () => open("Reset"))}
+            {row("Reset Demo State", () => open("Reset"))}
           </>
         );
       case "Judge":
@@ -1153,7 +1319,7 @@ export default function Page() {
       case "Notifications":
         return (
           <>
-            {Object.entries(s.requests).map(([id, q]) => (
+            {Object.entries(family ? s.requests : {}).map(([id, q]) => (
               <p key={id}>
                 Family request · {M(q.amount)} · {q.status}
               </p>
@@ -1241,13 +1407,36 @@ export default function Page() {
               {pending.k === "Send" && (
                 <Row a="New wallet balance" b={M(st.wallet - pending.x!)} />
               )}
-              {button("Confirm & Apply", () =>
-                run(
-                  pending,
-                  pending.k === "Add" && s.prefs[u + "split"]
-                    ? () => go("Pocket Rules")
-                    : undefined,
-                ),
+              {pending.k === "Add" ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addFunds();
+                  }}
+                >
+                  <Row a="From" b="Main account (simulated bank)" />
+                  {!account && (
+                    <p className="safetyNote">
+                      Demo confirmation code:{" "}
+                      <b data-testid="add-code">{demoCode}</b>
+                    </p>
+                  )}
+                  <Field
+                    title={
+                      account ? "Your Pocket AI password" : "Confirmation code"
+                    }
+                    type={account ? "password" : "text"}
+                    value={secret}
+                    set={typeSecret}
+                  />
+                  <p>
+                    <b>Never enter your UPI PIN here.</b> Only your bank or UPI
+                    app may ask for it. No real money is moved.
+                  </p>
+                  <button className="btn">Confirm & Apply</button>
+                </form>
+              ) : (
+                button("Confirm & Apply", () => run(pending))
               )}
             </>
           )
@@ -1486,7 +1675,7 @@ export default function Page() {
                   <CheckCircle2 size={54} />
                 </div>
               )}
-              <h2>{M(tx.amount)}</h2>
+              <h2>{M(txAmount)}</h2>
               <pre>{detail}</pre>
               <a
                 download={tx.id + ".txt"}
@@ -1933,7 +2122,12 @@ export default function Page() {
       </div>
     </div>
   );
-  if (!ready) return <main>Loading wallet…</main>;
+  if (!ready)
+    return (
+      <main className="splash">
+        <h1>Paytm Pocket AI</h1>
+      </main>
+    );
   const wide =
     ["Platform", "Business Impact"].includes(page) ||
     (page === "Merchant Circles" && u === "Ramesh");
@@ -1953,13 +2147,17 @@ export default function Page() {
       key={epoch}
     >
       <header>
-        <div className="brand">
+        {/* A plain link, so the click reloads the app like a site logo. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a className="brand" href="/">
           <i>
             <Layers />
           </i>
           Paytm Pocket AI
-        </div>
-        <small>Hackathon Concept Prototype · Simulated money</small>
+        </a>
+        <a className="accountLink" href={account ? "/account" : "/login"}>
+          {account ? "My account" : "Log in"}
+        </a>
         <button
           className="motionControl"
           aria-label={paused ? "Resume animations" : "Pause animations"}
@@ -1983,13 +2181,13 @@ export default function Page() {
         <article>
           <div className="top">
             <button className="avatar" onClick={() => open("Profiles")}>
-              {u[0]}
+              {shown(u)[0]}
             </button>
             <button className="user" onClick={() => open("Profiles")}>
               <small>
                 {T(+clock.slice(0, 2) < 12 ? "Good morning" : "Welcome back")}
               </small>
-              {u} ⌄
+              {shown(u)} ⌄
             </button>
             <select
               aria-label="Language"
@@ -2003,14 +2201,19 @@ export default function Page() {
               ))}
             </select>
             <button
-              aria-label="Notifications"
+              className="bell"
+              aria-label={
+                "Notifications" +
+                (unread.length ? ", " + unread.length + " unread" : "")
+              }
               onClick={() => open("Notifications")}
             >
               <Bell size={19} />
-              {reminders.length +
-                Object.values(s.requests).filter(
-                  (q) => q.status === "Pending" && u === "Sunita",
-                ).length || ""}
+              {unread.length > 0 && (
+                <span className="badge" aria-hidden="true">
+                  {unread.length > 9 ? "9+" : unread.length}
+                </span>
+              )}
             </button>
             <button
               aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -2048,6 +2251,16 @@ export default function Page() {
               <Lab {...common} page={page} />
             ) : page === "Home" ? (
               home
+            ) : page === "Send Money" ? (
+              <SendMoney
+                s={s}
+                u={u}
+                owner={account?.name || u}
+                signedIn={!!account}
+                submit={transfer}
+                scanned={scanned}
+                onScanned={() => setScanned(undefined)}
+              />
             ) : page === "Pockets" ? (
               pocketView
             ) : page === "Scan & Pay" ? (
@@ -2056,7 +2269,7 @@ export default function Page() {
               history
             ) : page === "What If" ? (
               what
-            ) : page === "AI Coach" ? (
+            ) : page === "Ramya AI" ? (
               <>
                 <Voice lang={lang} hear={hear} />
                 <Coach {...common} />
@@ -2099,7 +2312,10 @@ export default function Page() {
         }}
       >
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="sheet" aria-describedby={undefined}>
+        <Dialog.Content
+          className={modal === "Menu" ? "sheet menuSheet" : "sheet"}
+          aria-describedby={undefined}
+        >
           <Dialog.Title>
             {T(
               (
@@ -2117,8 +2333,11 @@ export default function Page() {
           {modal === "Profiles" ? (
             <>
               {link("Compliance & Consent", () => go("Compliance & Consent"))}
+              {link(account ? "My account" : "Log in or sign up", () =>
+                location.assign(account ? "/account" : "/login"),
+              )}
               {people.map((q, i) =>
-                link(q + " · " + roles[i], () => persona(q)),
+                link(shown(q) + " · " + roles[i], () => persona(q)),
               )}
             </>
           ) : (

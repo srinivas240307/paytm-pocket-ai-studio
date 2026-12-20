@@ -9,6 +9,7 @@ import {
 } from "../src/engine/walletEngine";
 import { stats } from "../src/engine/safeToSpend";
 import { monitor, probes } from "../src/engine/invariants";
+import { readUpi, readQr, crc16, upiLink } from "../src/engine/upi";
 const u = "Arjun",
   a: Action = {
     k: "Pay",
@@ -266,4 +267,49 @@ test("recurring and reserve forecast", () => {
   expect(stats(z, u).locked).toBe(300000 + bill.amount);
   expect(predict(z, u, 7).b[bill.pocket]).toBe(bill.amount);
   expect(predict(z, u, 7).wallet).toBe(total(predict(z, u, 7).b));
+});
+test("UPI QR reading and payment link", () => {
+  const open = readUpi("upi://pay?pa=shop@okbank&pn=Tea%20Stall")!;
+  expect(open).toMatchObject({ payee: "shop@okbank", name: "Tea Stall" });
+  expect(upiLink(open, "12.5")).toBe(open.text + "&am=12.50&cu=INR");
+  expect(upiLink(open, "")).toBe("");
+  const fixed = readUpi("upi://pay?pa=shop@okbank&am=40&sign=abc")!;
+  expect(upiLink(fixed, "999")).toBe(fixed.text);
+  for (const bad of ["https://x.test", "upi://pay?pa=nobody", "javascript:1"])
+    expect(readUpi(bad)).toBeNull();
+});
+test("QR formats are identified safely", () => {
+  const upi = (q: string) => readQr(q).upi!;
+  expect(upi("upi://pay?pa=m@paytm&pn=Shop&mc=5411&am=99&tr=A1")).toMatchObject(
+    { merchant: true, dynamic: true, amount: "99" },
+  );
+  expect(upi("phonepe://pay?pa=a@ybl&pn=Asha")).toMatchObject({
+    merchant: false,
+    dynamic: false,
+  });
+  expect(upi("tez://upi/pay?pa=a@okaxis").text).toBe("upi://pay?pa=a@okaxis");
+  const tlv = (id: string, v: string) =>
+    id + String(v.length).padStart(2, "0") + v;
+  const body =
+    tlv("00", "01") +
+    tlv("26", tlv("00", "A000000524") + tlv("01", "shop@icici")) +
+    tlv("53", "356") +
+    tlv("54", "40.50") +
+    tlv("59", "Kirana") +
+    "6304";
+  expect(upi(body + crc16(body))).toMatchObject({
+    payee: "shop@icici",
+    amount: "40.50",
+    name: "Kirana",
+  });
+  expect(readQr(body + "0000").error).toContain("altered");
+  for (const [bad, why] of [
+    ["https://pay.example", "web link"],
+    ["upi://mandate?pa=a@b", "mandate"],
+    ["upi://pay?pa=a@b&pa=c@d", "repeats"],
+    ["upi://pay?pa=a@b&cu=USD", "rupee"],
+    ["hello", "not a UPI"],
+  ])
+    expect(readQr(bad).error).toContain(why);
+  expect(upi("upi://pay?pa=a@b&pn=KYC+refund").warnings).toHaveLength(1);
 });

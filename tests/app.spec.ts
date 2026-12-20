@@ -113,7 +113,7 @@ test("profiles", async ({ page: p }) => {
   await see(p, "Paid");
 });
 test("coach and discovery", async ({ page: p }) => {
-  await click(p, "AI Coach");
+  await click(p, "Ramya AI");
   await click(p, "Help me save ₹2,000 next month.");
   await click(p, "Apply Plan");
   await click(p, "Menu");
@@ -138,9 +138,7 @@ test("sizes", async ({ page: p }) => {
           ".png",
       });
       expect(await p.evaluate(() => document.body.scrollWidth)).toBe(width);
-      await click(p, "Menu");
-      await click(p, mode + " mode");
-      await click(p, "Close");
+      await click(p, "Switch to " + mode.toLowerCase() + " mode");
     }
   }
 });
@@ -205,12 +203,23 @@ test("transfer, settings and top-up", async ({ page: p }) => {
   await click(p, "Add Money");
   await p.getByLabel("Amount ₹").fill("100.50");
   await click(p, "Preview");
+  await p
+    .getByLabel("Confirmation code")
+    .fill(await p.getByTestId("add-code").innerText());
   await click(p, "Confirm & Apply");
   await see(p, "₹10,100.50");
   await click(p, "Send Money");
-  await p.getByLabel("Amount ₹").fill("50");
-  await click(p, "Preview");
-  await click(p, "Confirm & Apply");
+  await p.getByLabel("Search name, mobile or UPI ID").fill("Priya");
+  await p.getByRole("button", { name: /Priya/ }).click();
+  await click(p, "Enter amount");
+  for (const k of "50") await click(p, k);
+  await click(p, "Review payment");
+  await p
+    .getByLabel("Confirmation code")
+    .fill(await p.getByTestId("send-code").innerText());
+  await click(p, "Confirm demo payment");
+  await see(p, "Demo payment successful");
+  await click(p, "Home");
   await see(p, "₹10,050.50");
   await click(p, "Pockets");
   await click(p, "Create pocket");
@@ -239,11 +248,16 @@ test("theme persistence and RBI restrictions", async ({ page: p }) => {
   await see(p, "₹2,00,000");
   await click(p, "Simulate small PPI");
   await click(p, "Send Money");
-  await p.getByLabel("Amount ₹").fill("100");
-  await click(p, "Preview");
-  await click(p, "Confirm & Apply");
+  await p.getByRole("button", { name: /Priya/ }).click();
+  await click(p, "Enter amount");
+  for (const k of "100") await click(p, k);
+  await click(p, "Review payment");
+  await p
+    .getByLabel("Confirmation code")
+    .fill(await p.getByTestId("send-code").innerText());
+  await click(p, "Confirm demo payment");
   await see(p, "Sending money is blocked");
-  await click(p, "Close");
+  await click(p, "Home");
   await click(p, "RBI wallet limits");
   await see(p, "₹1,20,000");
   await click(p, "Simulate full KYC");

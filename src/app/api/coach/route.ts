@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     const res = await fetch(
       key
         ? "https://api.openai.com/v1/chat/completions"
-        : "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        : `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"}:generateContent`,
       {
         method: "POST",
         headers: {

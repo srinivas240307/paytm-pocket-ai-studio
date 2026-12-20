@@ -8,6 +8,7 @@ import {
   revoked,
   consentKeys,
 } from "./mandateEngine";
+import { rewardPaise } from "../lib/profile";
 import { monitor } from "./invariants";
 import {
   group,
@@ -37,7 +38,9 @@ import {
   family,
   riders,
   start,
+  Payee,
 } from "../data/seedData";
+import { bankBalance } from "./transfer";
 export function check(ok: unknown, msg: string): asserts ok {
   if (!ok) throw Error(msg);
 }
@@ -181,7 +184,12 @@ export type Action = {
     | "SkipRule"
     | "Wish"
     | "RemoveWish"
-    | "Reserve";
+    | "Reserve"
+    | "Milestone"
+    | "BankSend"
+    | "SendFail"
+    | "SendPending"
+    | "Request";
   id: string;
   u: string;
   name?: string;
@@ -197,6 +205,10 @@ export type Action = {
   permission?: Permission;
   reviewed?: boolean;
   urgent?: boolean;
+  payee?: Payee;
+  note?: string;
+  source?: string;
+  of?: string;
 };
 export function apply(s: State, a: Action): State {
   if (a.k === "Agent") {
@@ -220,6 +232,32 @@ export function apply(s: State, a: Action): State {
     "Ledger invariant failed. Action rolled back.",
   );
   return next;
+}
+// Copies only the known recipient fields into the ledger.
+function checkPayee(a: Action): Payee {
+  const p = a.payee;
+  check(
+    p &&
+      ["Mobile", "UPI", "Bank", "Wallet"].includes(p.type) &&
+      typeof p.name === "string" &&
+      p.name.trim() &&
+      p.name.length <= 60 &&
+      typeof p.id === "string" &&
+      p.id.length <= 80,
+    "Check the recipient",
+  );
+  check(!a.note || a.note.length <= 60, "Note is too long");
+  return { type: p.type, id: p.id, name: p.name };
+}
+// A pending transfer can be completed once.
+function pendingRef(s: State, a: Action) {
+  if (!a.of) return undefined;
+  check(
+    s.log.some((z) => z.id === a.of && z.u === a.u && z.k === "SendPending") &&
+      !s.log.some((z) => z.of === a.of),
+    "This payment is already resolved",
+  );
+  return a.of;
 }
 function route(s: State, a: Action): State {
   if (!["Agent", "Circle", "ParentPay"].includes(a.k)) return record(s, a);
@@ -471,7 +509,31 @@ function record(s: State, a: Action): State {
       e.d = { Unallocated: positive(x) };
       if (s.prefs[u + "split"]) e.ref = "trigger:split";
       break;
+    case "BankSend":
+    case "SendFail":
+    case "SendPending":
+    case "Request": {
+      const to = checkPayee(a);
+      positive(x);
+      e.name = to.name;
+      e.amount = x;
+      Object.assign(e, { payee: to, note: a.note, source: a.source });
+      if (k === "BankSend") {
+        check(bankBalance(s.log, u) >= x, "Insufficient bank balance");
+        e.of = pendingRef(s, a);
+      }
+      break;
+    }
     case "Send":
+      if (a.payee && a.payee.type !== "Wallet") {
+        const to = checkPayee(a);
+        debit(ref, x);
+        e.name = to.name;
+        e.d = { [ref]: -x };
+        Object.assign(e, { payee: to, note: a.note, source: ref });
+        e.of = pendingRef(s, a);
+        break;
+      }
       check(
         name !== u && name !== group && Object.hasOwn(s.meta, name),
         "Choose a recipient",
@@ -480,6 +542,10 @@ function record(s: State, a: Action): State {
       e.d = { [ref]: -x };
       e.other = name;
       e.credit = { Unallocated: x };
+      if (a.payee) {
+        Object.assign(e, { payee: checkPayee(a), note: a.note, source: ref });
+        e.of = pendingRef(s, a);
+      }
       break;
     case "Move":
     case "Rule": {
@@ -673,6 +739,15 @@ function record(s: State, a: Action): State {
       break;
     case "Explore":
       break;
+    case "Milestone": {
+      // Profile completion reward. One ledger id per step, so it cannot repeat.
+      const paise = rewardPaise[name];
+      check(paise && id === "MS-" + name, "Unknown milestone");
+      e.name = "Profile " + name + "% reward";
+      e.amount = paise;
+      e.d = { "Reward Cash": paise };
+      break;
+    }
     default:
       throw Error("Unknown operation");
   }
@@ -811,7 +886,7 @@ function enforceLimits(s: State, e: Entry) {
       e.principal + w.held <= w.cap,
       "Wallet balance cannot exceed " + money(w.cap),
     );
-    if (e.k !== "Redeem")
+    if (e.k !== "Redeem" && e.k !== "Milestone")
       check(
         e.principal <= w.room,
         "Small PPI load limit. Available this month: " + money(w.room),

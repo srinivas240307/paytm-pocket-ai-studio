@@ -77,6 +77,15 @@ export type Entry = {
   offer?: string;
   shares?: MapN;
   forecast?: number;
+  payee?: Payee;
+  note?: string;
+  source?: string;
+  of?: string;
+};
+export type Payee = {
+  type: "Mobile" | "UPI" | "Bank" | "Wallet";
+  id: string;
+  name: string;
 };
 export type Meta = {
   lock?: boolean;
